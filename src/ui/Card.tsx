@@ -4,7 +4,7 @@ export function Card(props: {
   title?: string;
   subtitle?: string;
   rightSlot?: JSX.Element;
-  children?: JSX.Element | JSX.Element[];
+  children?: JSX.Element;
 }) {
   return (
     <View class="rounded-(--radius-card) border border-border bg-card p-4 gap-3">

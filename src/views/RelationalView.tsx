@@ -49,13 +49,10 @@ export function RelationalView(props: { store: WorkspaceStore }) {
         <Scroll class="flex-1 p-4 gap-2">
           <Card title="Table Rows" subtitle="PostgreSQL-dialect canonical rows">
             <View class="gap-1.5">
-              {s.selectedTable().rows.map((row, idx) => (
-                <View
-                  key={String(idx)}
-                  class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row gap-4"
-                >
+              {s.selectedTable().rows.map((row) => (
+                <View class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row gap-4">
                   {s.selectedTable().columns.map((c) => (
-                    <Text key={c.name} class="text-xs font-mono text-foreground flex-1">
+                    <Text class="text-xs font-mono text-foreground flex-1">
                       {row[c.name] ?? "NULL"}
                     </Text>
                   ))}
@@ -69,10 +66,7 @@ export function RelationalView(props: { store: WorkspaceStore }) {
           <Card title="Column Definitions" subtitle="Manage PostgreSQL columns via ALTER TABLE">
             <View class="gap-2">
               {s.selectedTable().columns.map((col) => (
-                <View
-                  key={col.name}
-                  class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row items-center justify-between"
-                >
+                <View class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row items-center justify-between">
                   <View class="flex-row items-center gap-2">
                     <Text class="text-xs font-mono font-semibold text-foreground">{col.name}</Text>
                     <Badge label={col.type} tone="sql" />

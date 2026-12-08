@@ -1,4 +1,5 @@
 import { Scroll, Text, View } from "nsh";
+import { Button as BaseButton } from "nsh/base";
 import { Badge } from "../ui";
 import type { WorkspaceStore } from "../store/workspace";
 
@@ -21,8 +22,7 @@ export function Sidebar(props: { store: WorkspaceStore }) {
             <Badge label="SQL" tone="sql" />
           </View>
           {s.tables().map((tbl) => (
-            <View
-              key={tbl.name}
+            <BaseButton
               onPress={() => {
                 s.selectedTableName.set(tbl.name);
                 s.activeTab.set("relational");
@@ -37,7 +37,7 @@ export function Sidebar(props: { store: WorkspaceStore }) {
               <Text class="text-[10px] text-muted-foreground">
                 {tbl.storageMode === "strict_append" ? "append" : `${tbl.rowCount}`}
               </Text>
-            </View>
+            </BaseButton>
           ))}
         </View>
 
@@ -48,13 +48,13 @@ export function Sidebar(props: { store: WorkspaceStore }) {
             </Text>
             <Badge label="DiskANN" tone="vector" />
           </View>
-          <View
+          <BaseButton
             onPress={() => s.activeTab.set("vector")}
             class="px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between"
           >
             <Text class="text-xs font-mono text-sidebar-foreground">note_embeddings_768d</Text>
             <Text class="text-[10px] text-model-vector">RaBitQ 4b</Text>
-          </View>
+          </BaseButton>
         </View>
 
         <View class="gap-1">
@@ -65,13 +65,12 @@ export function Sidebar(props: { store: WorkspaceStore }) {
             <Badge label="Cypher" tone="graph" />
           </View>
           {["Note (4.1k)", "Entity (1.9k)", "Agent (32)", "Session (640)"].map((lbl) => (
-            <View
-              key={lbl}
+            <BaseButton
               onPress={() => s.activeTab.set("graph")}
-              class="px-2.5 py-1.5 rounded-(--radius)"
+              class="px-2.5 py-1.5 rounded-(--radius) flex-row items-center"
             >
               <Text class="text-xs text-sidebar-foreground">{lbl}</Text>
-            </View>
+            </BaseButton>
           ))}
         </View>
       </Scroll>

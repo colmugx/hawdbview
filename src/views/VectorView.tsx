@@ -20,10 +20,7 @@ export function VectorView(props: { store: WorkspaceStore }) {
       >
         <View class="gap-2">
           {s.vectorCandidates.map((c, idx) => (
-            <View
-              key={c.id}
-              class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row items-center justify-between"
-            >
+            <View class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row items-center justify-between">
               <View class="flex-row items-center gap-2">
                 <Text class="text-xs font-mono text-muted-foreground">#{idx + 1}</Text>
                 <Text class="text-xs font-semibold text-foreground">{c.title}</Text>

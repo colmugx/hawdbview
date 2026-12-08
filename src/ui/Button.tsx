@@ -12,12 +12,20 @@ export interface ButtonProps {
   onPress: () => void;
 }
 
-const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-primary-foreground active:opacity-80",
-  secondary: "bg-secondary text-secondary-foreground active:opacity-80",
-  outline: "border border-border bg-card text-foreground active:opacity-80",
-  ghost: "bg-transparent text-muted-foreground active:opacity-80",
-  destructive: "bg-destructive text-destructive-foreground active:opacity-80",
+const BG_CLASSES: Record<ButtonVariant, string> = {
+  primary: "bg-primary active:opacity-80",
+  secondary: "bg-secondary active:opacity-80",
+  outline: "border border-border bg-card active:opacity-80",
+  ghost: "bg-transparent active:opacity-80",
+  destructive: "bg-destructive active:opacity-80",
+};
+
+const TEXT_CLASSES: Record<ButtonVariant, string> = {
+  primary: "text-primary-foreground",
+  secondary: "text-secondary-foreground",
+  outline: "text-foreground",
+  ghost: "text-muted-foreground",
+  destructive: "text-destructive-foreground",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -27,15 +35,15 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
 };
 
 export function Button(props: ButtonProps) {
+  const variant = () => props.variant ?? "secondary";
+  const size = () => props.size ?? "sm";
   return (
     <BaseButton
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`flex-row items-center justify-center gap-1.5 ${
-        VARIANT_CLASSES[props.variant ?? "secondary"]
-      } ${SIZE_CLASSES[props.size ?? "sm"]} ${props.disabled ? "opacity-50" : ""}`}
+      class={`flex-row items-center justify-center gap-1.5 ${BG_CLASSES[variant()]} ${SIZE_CLASSES[size()]} disabled:opacity-40`}
     >
-      <Text class="text-xs font-medium text-inherit">{props.label}</Text>
+      <Text class={`text-xs font-medium ${TEXT_CLASSES[variant()]}`}>{props.label}</Text>
     </BaseButton>
   );
 }

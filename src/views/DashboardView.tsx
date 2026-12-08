@@ -1,4 +1,5 @@
 import { Scroll, Text, View } from "nsh";
+import { Button as BaseButton } from "nsh/base";
 import { Badge, Button, Card } from "../ui";
 import type { WorkspaceStore } from "../store/workspace";
 
@@ -53,8 +54,7 @@ export function DashboardView(props: { store: WorkspaceStore }) {
       >
         <View class="gap-2">
           {s.branches().map((b) => (
-            <View
-              key={b.id}
+            <BaseButton
               onPress={() => s.switchBranch(b.id)}
               class={`p-2.5 rounded-(--radius) border flex-row items-center justify-between ${
                 b.id === s.activeBranchId()
@@ -69,7 +69,7 @@ export function DashboardView(props: { store: WorkspaceStore }) {
                 </Text>
               </View>
               <Text class="text-[11px] font-mono text-muted-foreground">{b.walKb} KB WAL</Text>
-            </View>
+            </BaseButton>
           ))}
         </View>
       </Card>

@@ -9,7 +9,7 @@ export function Input(props: {
   return (
     <BaseInput
       value={props.value()}
-      onChange={props.onChange}
+      onChange={({ value }) => props.onChange(value)}
       placeholder={props.placeholder}
       class={`h-8 rounded-(--radius) border border-input bg-background px-2.5 text-xs text-foreground ${
         props.mono ? "font-mono" : "font-sans"

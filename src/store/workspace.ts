@@ -1,4 +1,4 @@
-import { computed, signal } from "nsh";
+import { signal } from "nsh";
 import { HawDb } from "hawdb-studio/native";
 
 export type MainTab = "dashboard" | "relational" | "vector" | "graph";
@@ -117,12 +117,11 @@ export function createWorkspaceStore() {
   const sizeByPageRank = signal(true);
   const colorByLouvain = signal(false);
 
-  const activeBranch = computed(
-    () => branches().find((b) => b.id === activeBranchId()) ?? branches()[0]
-  );
-  const selectedTable = computed(
-    () => tables().find((t) => t.name === selectedTableName()) ?? tables()[0]
-  );
+  const activeBranch = () =>
+    branches().find((b) => b.id === activeBranchId()) ?? branches()[0];
+
+  const selectedTable = () =>
+    tables().find((t) => t.name === selectedTableName()) ?? tables()[0];
 
   function addColumn(tableName: string, col: ColumnDef) {
     HawDb.alterTableColumn(

@@ -30,10 +30,7 @@ export function GraphView(props: { store: WorkspaceStore }) {
       <Card title="Interactive Graph Nodes" subtitle="PageRank & Louvain analytics projection">
         <View class="gap-2">
           {s.graphNodes.map((n) => (
-            <View
-              key={n.id}
-              class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row items-center justify-between"
-            >
+            <View class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row items-center justify-between">
               <View class="flex-row items-center gap-2">
                 <Badge label={`:${n.label}`} tone="graph" />
                 <Text class="text-xs font-semibold text-foreground">{n.title}</Text>

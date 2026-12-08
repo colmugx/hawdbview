@@ -21,7 +21,7 @@ function App() {
   ];
 
   return (
-    <View class="flex-1 flex-col bg-background text-foreground">
+    <View class="flex-1 flex-col bg-background">
       <View class="h-11 px-4 border-b border-border bg-card flex-row items-center justify-between">
         <View class="flex-row items-center gap-2">
           <Text class="text-sm font-semibold text-foreground">HawDB Studio</Text>
@@ -32,7 +32,6 @@ function App() {
         <View class="flex-row items-center gap-1">
           {navItems.map((item) => (
             <Button
-              key={item.id}
               label={item.label}
               variant={store.activeTab() === item.id ? "primary" : "ghost"}
               size="xs"
@@ -64,8 +63,4 @@ function App() {
   );
 }
 
-mount(() => (
-  <Window id="main">
-    <App />
-  </Window>
-));
+mount(() => <Window id="main">{App}</Window>);
