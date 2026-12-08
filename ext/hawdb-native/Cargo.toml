@@ -9,7 +9,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 nsh-core = "0.8.1"
-hawdb = "0.46.0"
+hawdb = { git = "https://github.com/nowledge-co/hawdb" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
