@@ -1,0 +1,8 @@
+{
+  "name": "HawDB Studio",
+  "id": "co.nowledge.hawdbview",
+  "version": "0.1.0",
+  "theme": "theme.json",
+  "appearance": "system",
+  "rust": "ext/hawdb-native"
+}
