@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use hawdb::{Database, DurabilityPolicy, Value, ValueRef};
+use hawdb::{ConcurrentDatabase, Database, DurabilityPolicy, Value, ValueRef};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -45,7 +45,7 @@ pub struct ColumnAlterRequest {
 }
 
 pub struct HawDbState {
-    pub db: Option<Database>,
+    pub db: Option<ConcurrentDatabase>,
     pub path: String,
     pub durability: String,
     pub current_branch: String,
@@ -84,9 +84,9 @@ pub fn open_database(path: &str, durability: &str) -> Result<ConnectionInfo, Stu
         };
 
         let db = if path == ":memory:" {
-            Database::new()
+            ConcurrentDatabase::new(Database::new())
         } else {
-            Database::open_with_durability(path, policy)
+            ConcurrentDatabase::open_with_durability(path, policy)
                 .map_err(|e| StudioError::Engine(e.to_string()))?
         };
 
@@ -119,7 +119,7 @@ pub fn close_database() -> Result<(), StudioError> {
 
 pub fn execute_sql(sql: &str) -> Result<SqlQueryResult, StudioError> {
     with_state(|state| {
-        let db = state.db.as_mut().ok_or(StudioError::NotConnected)?;
+        let db = state.db.as_ref().ok_or(StudioError::NotConnected)?;
         let start = std::time::Instant::now();
         let result = db
             .query_sql(sql)
@@ -151,21 +151,14 @@ pub fn execute_sql(sql: &str) -> Result<SqlQueryResult, StudioError> {
 
 pub fn execute_cypher(cypher: &str, params_json: &str) -> Result<SqlQueryResult, StudioError> {
     with_state(|state| {
-        let db = state.db.as_mut().ok_or(StudioError::NotConnected)?;
+        let db = state.db.as_ref().ok_or(StudioError::NotConnected)?;
         let start = std::time::Instant::now();
         let params: BTreeMap<String, Value> = parse_params(params_json)?;
 
         let result = if params.is_empty() {
             db.query(cypher)
         } else {
-            let mut tx = db
-                .begin_transaction()
-                .map_err(|e| StudioError::Engine(e.to_string()))?;
-            let res = tx
-                .query_with_params(cypher, &params)
-                .map_err(|e| StudioError::Engine(e.to_string()))?;
-            tx.commit().map_err(|e| StudioError::Engine(e.to_string()))?;
-            Ok(res)
+            db.query_with_params(cypher, &params)
         }
         .map_err(|e| StudioError::Engine(e.to_string()))?;
 
