@@ -9,7 +9,9 @@ crate-type = ["rlib"]
 
 [dependencies]
 nsh-core = "0.8.1"
-hawdb = { git = "https://github.com/nowledge-co/hawdb" }
+hawdb = "0.46.0"
+# Pin zstd-sys to zstd 1.5.7 (10507) required by hawdb-storage's compile-time ABI guard
+zstd-sys = "=2.1.3+zstd.1.5.7"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
