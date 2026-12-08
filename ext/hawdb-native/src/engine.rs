@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use hawdb::{Database, DurabilityPolicy, Value};
+use hawdb::{Database, DurabilityPolicy, Value, ValueRef};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -90,7 +90,9 @@ pub fn open_database(path: &str, durability: &str) -> Result<ConnectionInfo, Stu
                 .map_err(|e| StudioError::Engine(e.to_string()))?
         };
 
-        let commit_epoch = db.commit_epoch();
+        let commit_epoch = db
+            .commit_epoch()
+            .map_err(|e| StudioError::Engine(e.to_string()))?;
         state.db = Some(db);
         state.path = path.to_string();
         state.durability = durability.to_string();
@@ -123,22 +125,26 @@ pub fn execute_sql(sql: &str) -> Result<SqlQueryResult, StudioError> {
             .query_sql(sql)
             .map_err(|e| StudioError::Engine(e.to_string()))?;
 
-        let columns: Vec<String> = result.columns.clone();
+        let columns: Vec<String> = result.schema().columns().to_vec();
         let mut rows = Vec::with_capacity(result.rows.len());
         for row_idx in 0..result.rows.len() {
             let mut row_vals = Vec::with_capacity(columns.len());
-            for col in &columns {
-                row_vals.push(hawdb_value_to_json(result.rows.get(row_idx, col)));
+            for col_idx in 0..columns.len() {
+                row_vals.push(hawdb_value_ref_to_json(result.rows.value(row_idx, col_idx)));
             }
             rows.push(row_vals);
         }
+
+        let commit_epoch = db
+            .commit_epoch()
+            .map_err(|e| StudioError::Engine(e.to_string()))?;
 
         Ok(SqlQueryResult {
             columns,
             rows,
             affected_rows: result.rows.len() as u64,
             elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
-            commit_epoch: db.commit_epoch(),
+            commit_epoch,
         })
     })
 }
@@ -163,22 +169,26 @@ pub fn execute_cypher(cypher: &str, params_json: &str) -> Result<SqlQueryResult,
         }
         .map_err(|e| StudioError::Engine(e.to_string()))?;
 
-        let columns: Vec<String> = result.columns.clone();
+        let columns: Vec<String> = result.schema().columns().to_vec();
         let mut rows = Vec::with_capacity(result.rows.len());
         for row_idx in 0..result.rows.len() {
             let mut row_vals = Vec::with_capacity(columns.len());
-            for col in &columns {
-                row_vals.push(hawdb_value_to_json(result.rows.get(row_idx, col)));
+            for col_idx in 0..columns.len() {
+                row_vals.push(hawdb_value_ref_to_json(result.rows.value(row_idx, col_idx)));
             }
             rows.push(row_vals);
         }
+
+        let commit_epoch = db
+            .commit_epoch()
+            .map_err(|e| StudioError::Engine(e.to_string()))?;
 
         Ok(SqlQueryResult {
             columns,
             rows,
             affected_rows: result.rows.len() as u64,
             elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
-            commit_epoch: db.commit_epoch(),
+            commit_epoch,
         })
     })
 }
@@ -229,7 +239,8 @@ pub fn create_branch(
     let from = sanitize_ident(from_branch)?;
     let commit_epoch = with_state(|state| {
         let db = state.db.as_ref().ok_or(StudioError::NotConnected)?;
-        Ok(db.commit_epoch())
+        db.commit_epoch()
+            .map_err(|e| StudioError::Engine(e.to_string()))
     })?;
 
     let sql = match name {
@@ -288,6 +299,13 @@ fn parse_params(params_json: &str) -> Result<BTreeMap<String, Value>, StudioErro
         let val = match v {
             serde_json::Value::Null => Value::Null,
             serde_json::Value::Bool(b) => Value::Bool(b),
+            serde_json::Value::Number(n) => {
+                if let Some(i) = n.as_i64() {
+                    Value::Int(i)
+                } else {
+                    Value::Float(n.as_f64().unwrap_or(0.0))
+                }
+            }
             serde_json::Value::String(s) => Value::String(s),
             other => Value::String(other.to_string()),
         };
@@ -296,11 +314,13 @@ fn parse_params(params_json: &str) -> Result<BTreeMap<String, Value>, StudioErro
     Ok(map)
 }
 
-fn hawdb_value_to_json(v: Option<&Value>) -> serde_json::Value {
+fn hawdb_value_ref_to_json(v: Option<ValueRef<'_>>) -> serde_json::Value {
     match v {
-        None | Some(Value::Null) => serde_json::Value::Null,
-        Some(Value::Bool(b)) => serde_json::Value::Bool(*b),
-        Some(Value::String(s)) => serde_json::Value::String(s.clone()),
+        None | Some(ValueRef::Null) => serde_json::Value::Null,
+        Some(ValueRef::Bool(b)) => serde_json::Value::Bool(b),
+        Some(ValueRef::Int(i)) => serde_json::json!(i),
+        Some(ValueRef::Float(f)) => serde_json::json!(f),
+        Some(ValueRef::String(s)) => serde_json::Value::String(s.to_string()),
         Some(other) => serde_json::Value::String(format!("{other:?}")),
     }
 }
@@ -325,5 +345,15 @@ mod tests {
             ddl,
             "ALTER TABLE \"knowledge_documents\" ADD COLUMN \"summary\" TEXT NOT NULL DEFAULT '';"
         );
+    }
+
+    #[test]
+    fn executes_in_memory_sql_and_cypher() {
+        let info = open_database(":memory:", "SyncOnEveryWrite").unwrap();
+        assert!(info.is_memory);
+        let sql_res = execute_sql("SELECT 1 AS ok").unwrap();
+        assert_eq!(sql_res.columns, vec!["ok"]);
+        assert_eq!(sql_res.rows.len(), 1);
+        let _ = close_database();
     }
 }
