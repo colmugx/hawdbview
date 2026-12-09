@@ -25,6 +25,22 @@ impl HawDb {
         }
     }
 
+    /// Introspects live tables, columns, rows, vector columns, and property graph from the open HawDB database.
+    pub fn inspect_catalog() -> String {
+        match engine::inspect_catalog() {
+            Ok(snap) => serde_json::to_string(&snap).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}")),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Seeds sample relational tables and graph nodes/edges into the open HawDB database and returns the live catalog.
+    pub fn seed_sample_workspace() -> String {
+        match engine::seed_sample_workspace() {
+            Ok(snap) => serde_json::to_string(&snap).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}")),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
     /// Executes a PostgreSQL-dialect SQL or SQL/PGQ statement.
     pub fn query_sql(sql: String) -> String {
         match engine::execute_sql(&sql) {
