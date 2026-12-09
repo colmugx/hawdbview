@@ -1,0 +1,86 @@
+name: Build HawDB Studio (macOS / Linux / Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-desktop:
+    name: Build ${{ matrix.os_label }} (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_label: macOS
+            runner: macos-latest
+            target: macos
+            artifact: hawdb-studio-macos
+          - os_label: Linux
+            runner: ubuntu-latest
+            target: linux
+            artifact: hawdb-studio-linux
+          - os_label: Windows
+            runner: windows-latest
+            target: windows
+            artifact: hawdb-studio-windows
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (1.99.1)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ext/hawdb-native
+
+      - name: Install Linux desktop build dependencies
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libgtk-3-dev libasound2-dev
+
+      - name: Install Native Shell (nsh) CLI (Unix)
+        if: matrix.target != 'windows'
+        shell: bash
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install Native Shell (nsh) CLI (Windows)
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          echo "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Run Rust unit tests (ext/hawdb-native)
+        run: cargo test --manifest-path ext/hawdb-native/Cargo.toml
+
+      - name: Run NSH type check & build
+        run: |
+          nsh check
+          nsh build
+
+      - name: Run NSH headless UI tests (Linux)
+        if: matrix.target == 'linux'
+        run: nsh test
+
+      - name: Package ${{ matrix.os_label }} desktop app
+        run: nsh package App.tsx --target ${{ matrix.target }}
+
+      - name: Upload ${{ matrix.os_label }} artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: .nsh/out/
+          if-no-files-found: error
