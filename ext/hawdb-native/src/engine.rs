@@ -1,6 +1,8 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+#[cfg(not(target_arch = "wasm32"))]
 use hawdb::{ConcurrentDatabase, Database, DurabilityPolicy, Value, ValueRef};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -45,7 +47,12 @@ pub struct ColumnAlterRequest {
 }
 
 pub struct HawDbState {
+    #[cfg(not(target_arch = "wasm32"))]
     pub db: Option<ConcurrentDatabase>,
+    #[cfg(target_arch = "wasm32")]
+    pub connected: bool,
+    #[cfg(target_arch = "wasm32")]
+    pub commit_epoch: u64,
     pub path: String,
     pub durability: String,
     pub current_branch: String,
@@ -55,7 +62,12 @@ pub struct HawDbState {
 impl Default for HawDbState {
     fn default() -> Self {
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
             db: None,
+            #[cfg(target_arch = "wasm32")]
+            connected: false,
+            #[cfg(target_arch = "wasm32")]
+            commit_epoch: 1482,
             path: String::new(),
             durability: "SyncOnEveryWrite".into(),
             current_branch: "main".into(),
@@ -76,6 +88,7 @@ fn with_state<T>(
     f(state)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn open_database(path: &str, durability: &str) -> Result<ConnectionInfo, StudioError> {
     with_state(|state| {
         let policy = match durability {
@@ -109,14 +122,40 @@ pub fn open_database(path: &str, durability: &str) -> Result<ConnectionInfo, Stu
     })
 }
 
+#[cfg(target_arch = "wasm32")]
+pub fn open_database(path: &str, durability: &str) -> Result<ConnectionInfo, StudioError> {
+    with_state(|state| {
+        state.connected = true;
+        state.path = path.to_string();
+        state.durability = durability.to_string();
+        state.current_branch = "main".to_string();
+        state.is_memory = true;
+        Ok(ConnectionInfo {
+            path: state.path.clone(),
+            durability: state.durability.clone(),
+            current_branch: state.current_branch.clone(),
+            commit_epoch: state.commit_epoch,
+            is_memory: true,
+        })
+    })
+}
+
 pub fn close_database() -> Result<(), StudioError> {
     with_state(|state| {
-        state.db = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            state.db = None;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            state.connected = false;
+        }
         state.path.clear();
         Ok(())
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn execute_sql(sql: &str) -> Result<SqlQueryResult, StudioError> {
     with_state(|state| {
         let db = state.db.as_ref().ok_or(StudioError::NotConnected)?;
@@ -149,6 +188,24 @@ pub fn execute_sql(sql: &str) -> Result<SqlQueryResult, StudioError> {
     })
 }
 
+#[cfg(target_arch = "wasm32")]
+pub fn execute_sql(sql: &str) -> Result<SqlQueryResult, StudioError> {
+    with_state(|state| {
+        state.commit_epoch += 1;
+        Ok(SqlQueryResult {
+            columns: vec!["statement".into(), "status".into()],
+            rows: vec![vec![
+                serde_json::Value::String(sql.to_string()),
+                serde_json::Value::String("preview-ok".into()),
+            ]],
+            affected_rows: 1,
+            elapsed_ms: 0.4,
+            commit_epoch: state.commit_epoch,
+        })
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn execute_cypher(cypher: &str, params_json: &str) -> Result<SqlQueryResult, StudioError> {
     with_state(|state| {
         let db = state.db.as_ref().ok_or(StudioError::NotConnected)?;
@@ -182,6 +239,22 @@ pub fn execute_cypher(cypher: &str, params_json: &str) -> Result<SqlQueryResult,
             affected_rows: result.rows.len() as u64,
             elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
             commit_epoch,
+        })
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn execute_cypher(cypher: &str, _params_json: &str) -> Result<SqlQueryResult, StudioError> {
+    with_state(|state| {
+        Ok(SqlQueryResult {
+            columns: vec!["cypher".into(), "status".into()],
+            rows: vec![vec![
+                serde_json::Value::String(cypher.to_string()),
+                serde_json::Value::String("preview-ok".into()),
+            ]],
+            affected_rows: 1,
+            elapsed_ms: 0.4,
+            commit_epoch: state.commit_epoch,
         })
     })
 }
@@ -230,11 +303,14 @@ pub fn create_branch(
     request_key: &str,
 ) -> Result<SqlQueryResult, StudioError> {
     let from = sanitize_ident(from_branch)?;
+    #[cfg(not(target_arch = "wasm32"))]
     let commit_epoch = with_state(|state| {
         let db = state.db.as_ref().ok_or(StudioError::NotConnected)?;
         db.commit_epoch()
             .map_err(|e| StudioError::Engine(e.to_string()))
     })?;
+    #[cfg(target_arch = "wasm32")]
+    let commit_epoch = with_state(|state| Ok(state.commit_epoch))?;
 
     let sql = match name {
         Some(n) if !n.trim().is_empty() => {
@@ -281,6 +357,7 @@ fn sanitize_branch_name(name: &str) -> Result<String, StudioError> {
     Ok(name.to_string())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn parse_params(params_json: &str) -> Result<BTreeMap<String, Value>, StudioError> {
     if params_json.trim().is_empty() || params_json.trim() == "{}" {
         return Ok(BTreeMap::new());
@@ -307,6 +384,7 @@ fn parse_params(params_json: &str) -> Result<BTreeMap<String, Value>, StudioErro
     Ok(map)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn hawdb_value_ref_to_json(v: Option<ValueRef<'_>>) -> serde_json::Value {
     match v {
         None | Some(ValueRef::Null) => serde_json::Value::Null,
@@ -318,7 +396,7 @@ fn hawdb_value_ref_to_json(v: Option<ValueRef<'_>>) -> serde_json::Value {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 
