@@ -1,7 +1,7 @@
 import { mount, Text, View } from "nsh";
 import { Window, currentWindow } from "nsh/desktop";
 import { createWorkspaceStore, type MainTab } from "./src/store/workspace";
-import { Badge, Button } from "./src/ui";
+import { Badge, Button, Input } from "./src/ui";
 import { DashboardView } from "./src/views/DashboardView";
 import { GraphView } from "./src/views/GraphView";
 import { RelationalView } from "./src/views/RelationalView";
@@ -12,7 +12,7 @@ function App() {
   try {
     currentWindow()?.set({ title: "HawDB Studio" });
   } catch {
-    // Non-desktop targets (web / mobile headless) do not expose a desktop window handle.
+    // Non-desktop targets do not expose a desktop window handle.
   }
 
   const store = createWorkspaceStore();
@@ -26,10 +26,13 @@ function App() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      <View class="h-11 px-4 border-b border-border bg-card flex-row items-center justify-between">
+      <View class="h-12 px-4 border-b border-border bg-card flex-row items-center justify-between gap-3">
         <View class="flex-row items-center gap-2">
           <Text class="text-sm font-semibold text-foreground">HawDB Studio</Text>
-          <Badge label={store.dbPath()} tone="neutral" />
+          <Badge
+            label={store.connected() ? `LIVE · ${store.dbPath()}` : "DISCONNECTED"}
+            tone={store.connected() ? "ok" : "warn"}
+          />
           <Badge label={`branch: ${store.activeBranch().name}`} tone="branch" />
         </View>
 
@@ -45,9 +48,35 @@ function App() {
         </View>
 
         <View class="flex-row items-center gap-2">
+          <View class="w-44">
+            <Input
+              value={store.dbPathInput}
+              onChange={(v) => store.dbPathInput.set(v)}
+              placeholder=":memory: or /path/to/db"
+              mono
+            />
+          </View>
+          <Button
+            label="Connect"
+            variant="outline"
+            size="xs"
+            onPress={() => store.connectDatabase()}
+          />
           <Badge label={`Epoch #${store.commitEpoch()}`} tone="ok" />
         </View>
       </View>
+
+      {store.errorMessage() ? (
+        <View class="px-4 py-1.5 bg-destructive/10 border-b border-destructive/30 flex-row items-center justify-between">
+          <Text class="text-xs text-destructive">{store.errorMessage()}</Text>
+          <Button
+            label="Dismiss"
+            variant="ghost"
+            size="xs"
+            onPress={() => store.errorMessage.set(null)}
+          />
+        </View>
+      ) : null}
 
       <View class="flex-1 flex-row">
         <Sidebar store={store} />
@@ -62,6 +91,13 @@ function App() {
             <GraphView store={store} />
           )}
         </View>
+      </View>
+
+      <View class="h-7 px-4 border-t border-border bg-card flex-row items-center justify-between">
+        <Text class="text-[11px] font-mono text-muted-foreground">{store.statusMessage()}</Text>
+        <Text class="text-[11px] font-mono text-muted-foreground">
+          {`${store.tables().length} tables · ${store.totalRows()} rows · ${store.graphNodes().length} nodes · ${store.graphEdges().length} edges`}
+        </Text>
       </View>
     </View>
   );
