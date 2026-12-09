@@ -9,8 +9,12 @@ import { Sidebar } from "./src/views/Sidebar";
 import { VectorView } from "./src/views/VectorView";
 
 function App() {
-  const win = currentWindow();
-  win.set({ title: "HawDB Studio" });
+  try {
+    currentWindow()?.set({ title: "HawDB Studio" });
+  } catch {
+    // Non-desktop targets (web / mobile headless) do not expose a desktop window handle.
+  }
+
   const store = createWorkspaceStore();
 
   const navItems: { id: MainTab; label: string }[] = [
