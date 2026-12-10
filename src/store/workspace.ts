@@ -479,10 +479,13 @@ export function createWorkspaceStore() {
     }>(raw);
 
     if (!info || info.error) {
-      const err = info?.error ?? "Unknown error opening HawDB";
+      const rawErr = info?.error ?? "Unknown error opening HawDB";
+      const err = rawErr.includes("unsupported canonical segment version")
+        ? `${rawErr} — This directory uses an older HawDB v1 format; HawDB 0.46+ reads v2. Create a new local v2 database or upgrade the folder.`
+        : rawErr;
       errorMessage.set(err);
-      statusMessage.set(`Connection failed: ${err}`);
-      appendLog("ENGINE", `OPEN ${target}`, 0, 0, false, err);
+      statusMessage.set(`Connection failed: ${rawErr}`);
+      appendLog("ENGINE", `OPEN ${target}`, 0, 0, false, rawErr);
       return;
     }
 

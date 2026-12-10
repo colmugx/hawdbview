@@ -8,12 +8,17 @@
   "window": {
     "title": "HawDB Studio",
     "defaultSize": {
-      "width": 1280,
-      "height": 840
+      "width": 1240,
+      "height": 820
     },
     "minSize": {
-      "width": 900,
-      "height": 600
-    }
+      "width": 880,
+      "height": 560
+    },
+    "titleBar": {
+      "style": "hidden",
+      "height": 44
+    },
+    "backdrop": "sidebar"
   }
 }

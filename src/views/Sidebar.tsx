@@ -1,6 +1,7 @@
 import { Scroll, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { Badge, Button } from "../ui";
+import { titleBar } from "nsh/desktop";
+import { Button } from "../ui";
 import type { WorkspaceStore } from "../store/workspace";
 
 export function Sidebar(props: { store: WorkspaceStore }) {
@@ -14,118 +15,202 @@ export function Sidebar(props: { store: WorkspaceStore }) {
     return Array.from(map.entries());
   };
 
+  const barHeight = () => {
+    try {
+      return titleBar().height || 44;
+    } catch {
+      return 44;
+    }
+  };
+
+  const trafficLightLeft = () => {
+    try {
+      return titleBar().left || 12;
+    } catch {
+      return 12;
+    }
+  };
+
   return (
-    <View class="w-64 border-r border-border bg-sidebar flex-col">
-      <View class="px-3 py-2.5 border-b border-border flex-row items-center justify-between">
-        <Text class="text-xs font-semibold text-sidebar-foreground uppercase">Explorer</Text>
+    <View class="w-56 border-r border-border bg-sidebar/75 flex-col">
+      {/* Native traffic-light zone (draggable window header) */}
+      <View
+        desktop={{ windowDrag: true }}
+        style={{ height: barHeight(), paddingLeft: trafficLightLeft() + 8 }}
+        class="pr-2.5 flex-row items-center justify-end gap-1"
+      >
         <Button label="Refresh" variant="ghost" size="xs" onPress={() => s.refreshCatalog()} />
       </View>
 
-      <Scroll class="flex-1 p-2 gap-3">
-        <View class="gap-1">
+      <Scroll class="flex-1 px-2 pb-3 gap-3.5">
+        {/* Workspaces / Locations */}
+        <View class="gap-0.5">
           <View class="px-2 py-1 flex-row items-center justify-between">
-            <Text class="text-[11px] font-semibold text-muted-foreground uppercase">
-              Workspaces ({s.workspaces().length})
-            </Text>
+            <Text class="text-[11px] font-semibold text-muted-foreground">Workspaces</Text>
             <Button label="Open…" variant="ghost" size="xs" onPress={() => s.chooseFolderAndConnect()} />
           </View>
           <BaseButton
             onPress={() => s.connectDatabase(":memory:", "In-Memory Scratchpad")}
-            class={`px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between ${
-              s.dbPath() === ":memory:" ? "bg-accent" : ""
+            class={`px-2 py-1 rounded-[6px] flex-row items-center justify-between ${
+              s.dbPath() === ":memory:" ? "bg-primary" : ""
             }`}
           >
-            <Text class="text-xs font-mono text-sidebar-foreground">:memory:</Text>
-            <Badge label="RAM" tone="neutral" />
+            <Text
+              class={`text-[12px] font-medium ${
+                s.dbPath() === ":memory:" ? "text-primary-foreground" : "text-sidebar-foreground"
+              }`}
+            >
+              In-Memory
+            </Text>
+            <Text
+              class={`text-[10px] font-mono ${
+                s.dbPath() === ":memory:" ? "text-primary-foreground/80" : "text-muted-foreground"
+              }`}
+            >
+              RAM
+            </Text>
           </BaseButton>
           {s.workspaces().map((ws) => (
             <BaseButton
               onPress={() => s.connectDatabase(ws.path, ws.name)}
-              class={`px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between ${
-                s.dbPath() === ws.path ? "bg-accent" : ""
+              class={`px-2 py-1 rounded-[6px] flex-row items-center justify-between ${
+                s.dbPath() === ws.path ? "bg-primary" : ""
               }`}
             >
-              <Text class="text-xs font-mono text-sidebar-foreground">{ws.name}</Text>
-              <Badge label="DISK" tone="ok" />
+              <Text
+                class={`text-[12px] font-medium ${
+                  s.dbPath() === ws.path ? "text-primary-foreground" : "text-sidebar-foreground"
+                }`}
+              >
+                {ws.name}
+              </Text>
+              <Text
+                class={`text-[10px] font-mono ${
+                  s.dbPath() === ws.path ? "text-primary-foreground/80" : "text-muted-foreground"
+                }`}
+              >
+                DISK
+              </Text>
             </BaseButton>
           ))}
         </View>
 
-        <View class="gap-1">
+        {/* Relational Tables */}
+        <View class="gap-0.5">
           <View class="px-2 py-1 flex-row items-center justify-between">
-            <Text class="text-[11px] font-semibold text-muted-foreground uppercase">
-              Relational Tables ({s.tables().length})
+            <Text class="text-[11px] font-semibold text-muted-foreground">
+              {`Tables (${s.tables().length})`}
             </Text>
-            <Badge label="SQL" tone="sql" />
+            <Text class="text-[10px] font-mono text-model-sql">SQL</Text>
           </View>
           {s.tables().length === 0 ? (
-            <Text class="px-2.5 py-1 text-xs text-muted-foreground">No tables in database</Text>
+            <Text class="px-2 py-1 text-[11px] text-muted-foreground">No tables</Text>
           ) : (
-            s.tables().map((tbl) => (
-              <BaseButton
-                onPress={() => {
-                  s.selectedTableName.set(tbl.name);
-                  s.activeTab.set("relational");
-                }}
-                class={`px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between ${
-                  s.selectedTableName() === tbl.name && s.activeTab() === "relational"
-                    ? "bg-accent"
-                    : ""
-                }`}
-              >
-                <Text class="text-xs font-mono text-sidebar-foreground">{tbl.name}</Text>
-                <Text class="text-[10px] font-mono text-muted-foreground">{tbl.rowCount}</Text>
-              </BaseButton>
-            ))
+            s.tables().map((tbl) => {
+              const active = () =>
+                s.selectedTableName() === tbl.name && s.activeTab() === "relational";
+              return (
+                <BaseButton
+                  onPress={() => {
+                    s.selectedTableName.set(tbl.name);
+                    s.activeTab.set("relational");
+                  }}
+                  class={`px-2 py-1 rounded-[6px] flex-row items-center justify-between ${
+                    active() ? "bg-primary" : ""
+                  }`}
+                >
+                  <Text
+                    class={`text-[12px] font-mono ${
+                      active() ? "text-primary-foreground font-medium" : "text-sidebar-foreground"
+                    }`}
+                  >
+                    {tbl.name}
+                  </Text>
+                  <Text
+                    class={`text-[10px] font-mono ${
+                      active() ? "text-primary-foreground/80" : "text-muted-foreground"
+                    }`}
+                  >
+                    {tbl.rowCount}
+                  </Text>
+                </BaseButton>
+              );
+            })
           )}
         </View>
 
-        <View class="gap-1">
+        {/* Vector Indexes */}
+        <View class="gap-0.5">
           <View class="px-2 py-1 flex-row items-center justify-between">
-            <Text class="text-[11px] font-semibold text-muted-foreground uppercase">
-              Vector Projections
-            </Text>
-            <Badge label="DiskANN" tone="vector" />
+            <Text class="text-[11px] font-semibold text-muted-foreground">Vectors</Text>
+            <Text class="text-[10px] font-mono text-model-vector">DiskANN</Text>
           </View>
           {s.vectorColumns().length > 0 ? (
             s.vectorColumns().map((vc) => (
               <BaseButton
                 onPress={() => s.activeTab.set("vector")}
-                class="px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between"
+                class={`px-2 py-1 rounded-[6px] flex-row items-center justify-between ${
+                  s.activeTab() === "vector" ? "bg-primary" : ""
+                }`}
               >
-                <Text class="text-xs font-mono text-sidebar-foreground">
+                <Text
+                  class={`text-[12px] font-mono ${
+                    s.activeTab() === "vector" ? "text-primary-foreground" : "text-sidebar-foreground"
+                  }`}
+                >
                   {`${vc.tableName}.${vc.columnName}`}
                 </Text>
-                <Text class="text-[10px] text-model-vector">{`${vc.dimensions}d`}</Text>
+                <Text
+                  class={`text-[10px] font-mono ${
+                    s.activeTab() === "vector" ? "text-primary-foreground/80" : "text-muted-foreground"
+                  }`}
+                >
+                  {`${vc.dimensions}d`}
+                </Text>
               </BaseButton>
             ))
           ) : (
             <BaseButton
               onPress={() => s.activeTab.set("vector")}
-              class="px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between"
+              class={`px-2 py-1 rounded-[6px] flex-row items-center justify-between ${
+                s.activeTab() === "vector" ? "bg-primary" : ""
+              }`}
             >
-              <Text class="text-xs font-mono text-sidebar-foreground">pca_embedding_space</Text>
-              <Text class="text-[10px] text-model-vector">RaBitQ 4b</Text>
+              <Text
+                class={`text-[12px] font-mono ${
+                  s.activeTab() === "vector" ? "text-primary-foreground" : "text-sidebar-foreground"
+                }`}
+              >
+                pca_embedding_space
+              </Text>
+              <Text
+                class={`text-[10px] font-mono ${
+                  s.activeTab() === "vector" ? "text-primary-foreground/80" : "text-muted-foreground"
+                }`}
+              >
+                RaBitQ
+              </Text>
             </BaseButton>
           )}
         </View>
 
-        <View class="gap-1">
+        {/* Canonical Property Graph */}
+        <View class="gap-0.5">
           <View class="px-2 py-1 flex-row items-center justify-between">
-            <Text class="text-[11px] font-semibold text-muted-foreground uppercase">
-              Canonical Graph ({s.graphNodes().length})
+            <Text class="text-[11px] font-semibold text-muted-foreground">
+              {`Graph (${s.graphNodes().length})`}
             </Text>
-            <Badge label="Cypher" tone="graph" />
+            <Text class="text-[10px] font-mono text-model-graph">Cypher</Text>
           </View>
           {labelCounts().length === 0 ? (
-            <Text class="px-2.5 py-1 text-xs text-muted-foreground">No graph nodes yet</Text>
+            <Text class="px-2 py-1 text-[11px] text-muted-foreground">No nodes</Text>
           ) : (
             labelCounts().map(([lbl, count]) => (
               <BaseButton
                 onPress={() => s.activeTab.set("graph")}
-                class="px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between"
+                class="px-2 py-1 rounded-[6px] flex-row items-center justify-between"
               >
-                <Text class="text-xs font-mono text-sidebar-foreground">{`:${lbl}`}</Text>
+                <Text class="text-[12px] font-mono text-sidebar-foreground">{`:${lbl}`}</Text>
                 <Text class="text-[10px] font-mono text-muted-foreground">{count}</Text>
               </BaseButton>
             ))

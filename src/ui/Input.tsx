@@ -14,7 +14,8 @@ export function Input(props: {
       value={resolvedValue()}
       onChange={({ value }) => props.onChange(value)}
       placeholder={props.placeholder}
-      class={`h-8 rounded-(--radius) border border-input bg-background px-2.5 text-xs text-foreground ${
+      desktop={{ windowDrag: false }}
+      class={`h-7 rounded-[6px] border border-input bg-background px-2 text-[12px] text-foreground ${
         props.mono ? "font-mono" : "font-sans"
       }`}
     />
