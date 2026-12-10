@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-test("connects to real HawDB and navigates across Dashboard, Relational, Vector, and Graph views", async () => {
+test("connects to real HawDB, exposes Workspace & File I/O, and navigates all views", async () => {
   const app = await open("./App.tsx", {
     width: 1280,
     height: 800,
@@ -8,12 +8,13 @@ test("connects to real HawDB and navigates across Dashboard, Relational, Vector,
   });
 
   await app.waitFor("Commit Epoch");
-  expect(app.shows("HawDB Engine Connection")).toBe(true);
-  expect(app.shows("Agent Copy-on-Write Branches")).toBe(true);
+  expect(app.shows("HawDB Engine Connection & Workspace Manager")).toBe(true);
+  expect(app.shows("Saved Workspaces & Directory Files")).toBe(true);
+  expect(app.shows("Open Folder…")).toBe(true);
 
   await app.press("Relational (SQL)");
   await app.waitFor("Structure / Columns");
-  expect(app.shows("Table Rows")).toBe(true);
+  expect(app.shows("Export CSV…")).toBe(true);
 
   await app.press("Structure / Columns");
   await app.waitFor("Column Definitions");
