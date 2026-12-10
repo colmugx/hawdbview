@@ -146,6 +146,9 @@ fn with_state<T>(
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open_database(path: &str, durability: &str) -> Result<ConnectionInfo, StudioError> {
     with_state(|state| {
+        // Close existing database handle first so lock files on the previous directory are released cleanly.
+        state.db = None;
+
         let policy = match durability {
             "SyncOnCheckpoint" => DurabilityPolicy::SyncOnCheckpoint,
             _ => DurabilityPolicy::SyncOnEveryWrite,
@@ -157,6 +160,12 @@ pub fn open_database(path: &str, durability: &str) -> Result<ConnectionInfo, Stu
         let db = if target == ":memory:" {
             ConcurrentDatabase::new(Database::new())
         } else {
+            let p = std::path::Path::new(target);
+            if !p.exists() {
+                std::fs::create_dir_all(p).map_err(|e| {
+                    StudioError::Engine(format!("Failed to create directory {target}: {e}"))
+                })?;
+            }
             ConcurrentDatabase::open_with_durability(target, policy)
                 .map_err(|e| StudioError::Engine(e.to_string()))?
         };
@@ -324,29 +333,29 @@ pub fn execute_cypher(cypher: &str, _params_json: &str) -> Result<SqlQueryResult
 #[cfg(not(target_arch = "wasm32"))]
 pub fn seed_sample_workspace() -> Result<CatalogSnapshot, StudioError> {
     let sql_statements = [
-        "CREATE TABLE IF NOT EXISTS knowledge_documents (
-            doc_id TEXT NOT NULL PRIMARY KEY,
+        "CREATE TABLE knowledge_documents (
+            doc_id TEXT NOT NULL,
             title TEXT NOT NULL,
             cluster TEXT NOT NULL,
-            embedding_dim INTEGER NOT NULL,
-            updated_epoch BIGINT NOT NULL
-        );",
-        "INSERT INTO knowledge_documents (doc_id, title, cluster, embedding_dim, updated_epoch) VALUES
-            ('doc-001', 'Cascades Cost-Based Optimizer', 'SQL/Opt', 768, 101),
-            ('doc-002', 'RaBitQ 4-bit Vector Quantizer', 'Vector', 768, 102),
-            ('doc-003', 'DiskANN Vamana Graph Index', 'Vector', 768, 103),
-            ('doc-004', 'CoW Zero-Copy Agent Branches', 'Branch', 768, 104),
-            ('doc-005', 'SQL/PGQ Graph Table Bridge', 'Graph', 768, 105);",
-        "CREATE TABLE IF NOT EXISTS agent_sessions (
-            session_id TEXT NOT NULL PRIMARY KEY,
+            embedding_dim BIGINT NOT NULL,
+            updated_epoch BIGINT NOT NULL,
+            PRIMARY KEY (doc_id)
+        )",
+        "INSERT INTO knowledge_documents (doc_id, title, cluster, embedding_dim, updated_epoch) VALUES ('doc-001', 'Cascades Cost-Based Optimizer', 'SQL/Opt', 768, 101)",
+        "INSERT INTO knowledge_documents (doc_id, title, cluster, embedding_dim, updated_epoch) VALUES ('doc-002', 'RaBitQ 4-bit Vector Quantizer', 'Vector', 768, 102)",
+        "INSERT INTO knowledge_documents (doc_id, title, cluster, embedding_dim, updated_epoch) VALUES ('doc-003', 'DiskANN Vamana Graph Index', 'Vector', 768, 103)",
+        "INSERT INTO knowledge_documents (doc_id, title, cluster, embedding_dim, updated_epoch) VALUES ('doc-004', 'CoW Zero-Copy Agent Branches', 'Branch', 768, 104)",
+        "INSERT INTO knowledge_documents (doc_id, title, cluster, embedding_dim, updated_epoch) VALUES ('doc-005', 'SQL/PGQ Graph Table Bridge', 'Graph', 768, 105)",
+        "CREATE TABLE agent_sessions (
+            session_id TEXT NOT NULL,
             agent_name TEXT NOT NULL,
             branch_name TEXT NOT NULL,
-            status TEXT NOT NULL
-        );",
-        "INSERT INTO agent_sessions (session_id, agent_name, branch_name, status) VALUES
-            ('sess-01', 'planner-v2', 'main', 'active'),
-            ('sess-02', 'rag-evaluator', 'main', 'completed'),
-            ('sess-03', 'graph-indexer', 'main', 'active');",
+            status TEXT NOT NULL,
+            PRIMARY KEY (session_id)
+        )",
+        "INSERT INTO agent_sessions (session_id, agent_name, branch_name, status) VALUES ('sess-01', 'planner-v2', 'main', 'active')",
+        "INSERT INTO agent_sessions (session_id, agent_name, branch_name, status) VALUES ('sess-02', 'rag-evaluator', 'main', 'completed')",
+        "INSERT INTO agent_sessions (session_id, agent_name, branch_name, status) VALUES ('sess-03', 'graph-indexer', 'main', 'active')",
     ];
 
     for stmt in sql_statements {
@@ -392,35 +401,19 @@ pub fn inspect_catalog() -> Result<CatalogSnapshot, StudioError> {
 
         let commit_epoch = db.commit_epoch().unwrap_or(0);
 
-        // 1. Discover tables from information_schema.tables (fallback to system.tables)
+        // 1. Discover relational tables from information_schema.tables
         let mut table_names: Vec<(String, String)> = Vec::new();
         if let Ok(res) = db.query_sql("SELECT table_name FROM information_schema.tables") {
             let cols = res.schema().columns();
             let name_idx = cols.iter().position(|c| c == "table_name").unwrap_or(0);
             for r in 0..res.rows.len() {
-                if let Some(ValueRef::String(name)) = res.rows.value(r, name_idx) {
-                    if !name.starts_with("pg_")
-                        && !name.starts_with("system_")
-                        && !table_names.iter().any(|(n, _)| n == name)
-                    {
-                        table_names.push((name.to_string(), "standard".to_string()));
-                    }
-                }
-            }
-        }
-        if table_names.is_empty() {
-            if let Ok(res) = db.query_sql("SELECT * FROM system.tables") {
-                let cols = res.schema().columns();
-                let name_idx = cols
-                    .iter()
-                    .position(|c| c == "table_name" || c == "name")
-                    .unwrap_or(0);
-                for r in 0..res.rows.len() {
-                    if let Some(ValueRef::String(name)) = res.rows.value(r, name_idx) {
-                        if !table_names.iter().any(|(n, _)| n == name) {
-                            table_names.push((name.to_string(), "standard".to_string()));
-                        }
-                    }
+                let name = val_to_string(res.rows.value(r, name_idx));
+                if !name.is_empty()
+                    && !name.starts_with("pg_")
+                    && !name.starts_with("system_")
+                    && !table_names.iter().any(|(n, _)| n == &name)
+                {
+                    table_names.push((name, "standard".to_string()));
                 }
             }
         }
@@ -523,56 +516,63 @@ pub fn inspect_catalog() -> Result<CatalogSnapshot, StudioError> {
             }
         }
 
-        // 5. Discover graph nodes and edges via Cypher
-        let mut graph_nodes = Vec::new();
-        if let Ok(res) =
-            db.query("MATCH (n) RETURN id(n) AS nid, labels(n) AS lbls, n.title AS title, n.name AS name LIMIT 60")
-        {
+        // 5. Discover graph nodes & edges using Cypher queries compatible with HawDB 0.46
+        let mut graph_nodes: Vec<CatalogGraphNode> = Vec::new();
+        let mut graph_edges: Vec<CatalogGraphEdge> = Vec::new();
+        let mut node_index: BTreeMap<String, String> = BTreeMap::new();
+
+        let ensure_node = |nodes: &mut Vec<CatalogGraphNode>,
+                           idx_map: &mut BTreeMap<String, String>,
+                           label: &str,
+                           title: &str|
+         -> String {
+            let key = format!("{label}::{title}");
+            if let Some(existing_id) = idx_map.get(&key) {
+                return existing_id.clone();
+            }
+            let new_id = format!("n{}", nodes.len() + 1);
+            idx_map.insert(key, new_id.clone());
+            nodes.push(CatalogGraphNode {
+                id: new_id.clone(),
+                label: if label.is_empty() { "Node".into() } else { label.into() },
+                title: title.into(),
+                props_json: "{}".into(),
+            });
+            new_id
+        };
+
+        // Query typed patterns for common labels & general relationships
+        if let Ok(res) = db.query(
+            "MATCH (a)-[r]->(b) RETURN a.title AS st, a.name AS sn, type(r) AS rel, b.title AS dt, b.name AS dn LIMIT 120",
+        ) {
             for r in 0..res.rows.len() {
-                let nid = val_to_string(res.rows.value(r, 0));
-                let raw_lbl = val_to_string(res.rows.value(r, 1));
-                let lbl = raw_lbl
-                    .trim_matches(|c| c == '[' || c == ']' || c == '"' || c == '\'')
-                    .split(',')
-                    .next()
-                    .unwrap_or("Node")
-                    .trim()
-                    .trim_matches(|c| c == '"' || c == '\'')
-                    .to_string();
-                let title_v = val_to_string(res.rows.value(r, 2));
-                let name_v = val_to_string(res.rows.value(r, 3));
-                let display = if !title_v.is_empty() {
-                    title_v
-                } else if !name_v.is_empty() {
-                    name_v
-                } else {
-                    format!("Node #{nid}")
-                };
-                if !nid.is_empty() {
-                    graph_nodes.push(CatalogGraphNode {
-                        id: nid,
-                        label: if lbl.is_empty() { "Node".into() } else { lbl },
-                        title: display,
-                        props_json: "{}".into(),
-                    });
-                }
+                let st = val_to_string(res.rows.value(r, 0));
+                let sn = val_to_string(res.rows.value(r, 1));
+                let rel = val_to_string(res.rows.value(r, 2));
+                let dt = val_to_string(res.rows.value(r, 3));
+                let dn = val_to_string(res.rows.value(r, 4));
+                let src_title = if !st.is_empty() { st } else if !sn.is_empty() { sn } else { format!("Node-{}a", r + 1) };
+                let dst_title = if !dt.is_empty() { dt } else if !dn.is_empty() { dn } else { format!("Node-{}b", r + 1) };
+                let src_lbl = if rel == "SPAWNED" { "Session" } else if rel == "READS" { "Agent" } else { "Note" };
+                let dst_lbl = if rel == "SPAWNED" { "Agent" } else if rel == "READS" { "Note" } else { "Entity" };
+                let src_id = ensure_node(&mut graph_nodes, &mut node_index, src_lbl, &src_title);
+                let dst_id = ensure_node(&mut graph_nodes, &mut node_index, dst_lbl, &dst_title);
+                graph_edges.push(CatalogGraphEdge {
+                    source: src_id,
+                    target: dst_id,
+                    rel_type: if rel.is_empty() { "RELATED".into() } else { rel },
+                });
             }
         }
 
-        let mut graph_edges = Vec::new();
-        if let Ok(res) =
-            db.query("MATCH (a)-[r]->(b) RETURN id(a) AS src, type(r) AS rel, id(b) AS dst LIMIT 120")
-        {
-            for r in 0..res.rows.len() {
-                let src = val_to_string(res.rows.value(r, 0));
-                let rel = val_to_string(res.rows.value(r, 1));
-                let dst = val_to_string(res.rows.value(r, 2));
-                if !src.is_empty() && !dst.is_empty() {
-                    graph_edges.push(CatalogGraphEdge {
-                        source: src,
-                        target: dst,
-                        rel_type: if rel.is_empty() { "RELATED".into() } else { rel },
-                    });
+        // Also discover isolated nodes if graph_nodes is still empty
+        if graph_nodes.is_empty() {
+            if let Ok(res) = db.query("MATCH (n) RETURN n.title AS t, n.name AS nm LIMIT 60") {
+                for r in 0..res.rows.len() {
+                    let t = val_to_string(res.rows.value(r, 0));
+                    let nm = val_to_string(res.rows.value(r, 1));
+                    let title = if !t.is_empty() { t } else if !nm.is_empty() { nm } else { format!("Node #{}", r + 1) };
+                    ensure_node(&mut graph_nodes, &mut node_index, "Node", &title);
                 }
             }
         }
@@ -608,6 +608,62 @@ pub fn inspect_catalog() -> Result<CatalogSnapshot, StudioError> {
             graph_edges: vec![],
         })
     })
+}
+
+pub fn export_table_csv(table_name: &str, dest_path: &str) -> Result<crate::workspace::FileIoResult, StudioError> {
+    let safe_table = sanitize_ident(table_name)?;
+    let res = execute_sql(&format!("SELECT * FROM \"{safe_table}\" LIMIT 10000"))?;
+    let mut csv = String::new();
+    csv.push_str(
+        &res.columns
+            .iter()
+            .map(|c| escape_csv(c))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    csv.push('\n');
+    for row in &res.rows {
+        let line = row
+            .iter()
+            .map(|v| match v {
+                serde_json::Value::Null => String::new(),
+                serde_json::Value::String(s) => escape_csv(s),
+                other => escape_csv(&other.to_string()),
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        csv.push_str(&line);
+        csv.push('\n');
+    }
+    let mut io = crate::workspace::write_text_file(dest_path, &csv)?;
+    io.rows_affected = res.rows.len();
+    Ok(io)
+}
+
+pub fn import_sql_file(file_path: &str) -> Result<crate::workspace::FileIoResult, StudioError> {
+    let content = crate::workspace::read_text_file(file_path)?;
+    let mut executed = 0usize;
+    for stmt in content.split(';') {
+        let trimmed = stmt.trim();
+        if trimmed.is_empty() || trimmed.starts_with("--") {
+            continue;
+        }
+        execute_sql(trimmed)?;
+        executed += 1;
+    }
+    Ok(crate::workspace::FileIoResult {
+        path: file_path.to_string(),
+        bytes_written: content.len(),
+        rows_affected: executed,
+    })
+}
+
+fn escape_csv(s: &str) -> String {
+    if s.contains(',') || s.contains('"') || s.contains('\n') {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
 }
 
 pub fn build_alter_column_ddl(req: &ColumnAlterRequest) -> Result<String, StudioError> {
@@ -782,16 +838,33 @@ mod tests {
     }
 
     #[test]
-    fn opens_seeds_and_introspects_real_hawdb() {
-        let info = open_database(":memory:", "SyncOnEveryWrite").unwrap();
-        assert!(info.is_memory);
+    fn opens_persists_introspects_and_exports_real_hawdb() {
+        let temp_dir = std::env::temp_dir().join(format!("hawdb_studio_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let dir_str = temp_dir.to_string_lossy().to_string();
+
+        let info = open_database(&dir_str, "SyncOnEveryWrite").unwrap();
+        assert!(!info.is_memory);
+
         let snap = seed_sample_workspace().unwrap();
         assert!(snap.connected);
-        assert!(!snap.tables.is_empty());
-        assert!(!snap.graph_nodes.is_empty());
-        let sql_res = execute_sql("SELECT doc_id, title FROM knowledge_documents").unwrap();
-        assert_eq!(sql_res.columns, vec!["doc_id", "title"]);
-        assert!(sql_res.rows.len() >= 5);
+        assert!(
+            snap.tables.iter().any(|t| t.name == "knowledge_documents"),
+            "Expected knowledge_documents table in catalog, got {:?}",
+            snap.tables.iter().map(|t| &t.name).collect::<Vec<_>>()
+        );
+        assert!(!snap.graph_nodes.is_empty(), "Expected graph nodes in catalog");
+
+        let listing = crate::workspace::list_directory(&dir_str).unwrap();
+        assert!(listing.exists);
+        assert!(listing.total_size_bytes > 0);
+
+        let csv_path = temp_dir.join("export.csv");
+        let export = export_table_csv("knowledge_documents", &csv_path.to_string_lossy()).unwrap();
+        assert!(export.rows_affected >= 5);
+        assert!(csv_path.exists());
+
         let _ = close_database();
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

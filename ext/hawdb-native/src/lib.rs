@@ -1,9 +1,10 @@
 pub mod engine;
 pub mod pca;
+pub mod workspace;
 
 use nsh_core::prelude::*;
 
-/// Embedded HawDB engine bridge exposed to TSX as `HawDb`.
+/// Embedded HawDB engine, workspace, and native file I/O bridge exposed to TSX as `HawDb`.
 #[module]
 pub struct HawDb;
 
@@ -102,6 +103,91 @@ impl HawDb {
         };
         let coords = pca::project_vectors_2d(&vectors);
         serde_json::to_string(&coords).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}"))
+    }
+
+    /// Opens the native OS folder chooser dialog and returns JSON `{ path }` or `{ cancelled: true }`.
+    pub fn pick_directory(prompt: String) -> String {
+        match workspace::pick_directory(&prompt) {
+            Ok(Some(path)) => serde_json::json!({ "path": path, "cancelled": false }).to_string(),
+            Ok(None) => serde_json::json!({ "cancelled": true }).to_string(),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Opens the native OS open-file dialog and returns JSON `{ path }` or `{ cancelled: true }`.
+    pub fn pick_open_file(prompt: String) -> String {
+        match workspace::pick_open_file(&prompt) {
+            Ok(Some(path)) => serde_json::json!({ "path": path, "cancelled": false }).to_string(),
+            Ok(None) => serde_json::json!({ "cancelled": true }).to_string(),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Opens the native OS save-file dialog and returns JSON `{ path }` or `{ cancelled: true }`.
+    pub fn pick_save_file(default_name: String) -> String {
+        match workspace::pick_save_file(&default_name) {
+            Ok(Some(path)) => serde_json::json!({ "path": path, "cancelled": false }).to_string(),
+            Ok(None) => serde_json::json!({ "cancelled": true }).to_string(),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Lists files and disk usage inside a local HawDB directory.
+    pub fn list_directory(path: String) -> String {
+        match workspace::list_directory(&path) {
+            Ok(listing) => serde_json::to_string(&listing).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}")),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Creates a new local HawDB directory on disk and returns `{ path }`.
+    pub fn create_database_dir(parent_dir: String, name: String) -> String {
+        match workspace::create_database_dir(&parent_dir, &name) {
+            Ok(path) => serde_json::json!({ "path": path }).to_string(),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Lists saved persistent workspace profiles from app data_dir.
+    pub fn list_workspaces() -> String {
+        let list = workspace::load_workspaces();
+        serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+    }
+
+    /// Saves or updates a workspace profile to disk (`workspaces.json`).
+    pub fn save_workspace(profile_json: String) -> String {
+        let profile: workspace::WorkspaceProfile = match serde_json::from_str(&profile_json) {
+            Ok(p) => p,
+            Err(e) => return format!("{{\"error\":\"{e}\"}}"),
+        };
+        match workspace::save_workspace(profile) {
+            Ok(list) => serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Deletes a saved workspace profile by ID.
+    pub fn delete_workspace(id: String) -> String {
+        match workspace::delete_workspace(&id) {
+            Ok(list) => serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Exports a HawDB table to a CSV file on disk.
+    pub fn export_table_csv(table_name: String, dest_path: String) -> String {
+        match engine::export_table_csv(&table_name, &dest_path) {
+            Ok(io) => serde_json::to_string(&io).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}")),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
+    }
+
+    /// Imports and executes a `.sql` script file from disk against the open HawDB database.
+    pub fn import_sql_file(file_path: String) -> String {
+        match engine::import_sql_file(&file_path) {
+            Ok(io) => serde_json::to_string(&io).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}")),
+            Err(e) => format!("{{\"error\":\"{e}\"}}"),
+        }
     }
 }
 
