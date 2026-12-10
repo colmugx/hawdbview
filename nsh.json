@@ -4,5 +4,16 @@
   "version": "0.1.0",
   "theme": "theme.json",
   "appearance": "system",
-  "rust": "ext/hawdb-native"
+  "rust": "ext/hawdb-native",
+  "window": {
+    "title": "HawDB Studio",
+    "defaultSize": {
+      "width": 1280,
+      "height": 840
+    },
+    "minSize": {
+      "width": 900,
+      "height": 600
+    }
+  }
 }

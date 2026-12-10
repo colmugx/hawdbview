@@ -60,7 +60,7 @@ export function GraphView(props: { store: WorkspaceStore }) {
           <Button label="Run Cypher" variant="primary" size="xs" onPress={() => s.runCypher()} />
         }
       >
-        <Input value={s.cypherQuery} onChange={(v) => s.cypherQuery.set(v)} mono />
+        <Input value={s.cypherQuery()} onChange={(v) => s.cypherQuery.set(v)} mono />
       </Card>
 
       <Card
@@ -70,6 +70,8 @@ export function GraphView(props: { store: WorkspaceStore }) {
         <Canvas
           style={{ height: 270, borderRadius: 10 }}
           draw={(cx, { width, height }) => {
+            if (width <= 0 || height <= 0) return;
+            try {
             const nodes = s.graphNodes();
             const edges = s.graphEdges();
             const usePR = s.sizeByPageRank();
@@ -132,6 +134,9 @@ export function GraphView(props: { store: WorkspaceStore }) {
               cx.font = "11px sans-serif";
               cx.fillText(`${n.title} (:${n.label})`, p.x + radius + 6, p.y + 4);
             });
+            } catch {
+              // Ignore transient canvas errors.
+            }
           }}
         />
       </Card>

@@ -95,4 +95,13 @@ function App() {
   );
 }
 
-mount(() => <Window id="main">{App}</Window>);
+mount(() => (
+  <Window
+    id="main"
+    title="HawDB Studio"
+    defaultSize={{ width: 1280, height: 840 }}
+    minSize={{ width: 900, height: 600 }}
+  >
+    {() => <App />}
+  </Window>
+));

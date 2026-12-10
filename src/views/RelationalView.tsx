@@ -74,7 +74,7 @@ export function RelationalView(props: { store: WorkspaceStore }) {
               <View class="flex-row items-center gap-2">
                 <View class="w-44">
                   <Input
-                    value={s.rowFilter}
+                    value={s.rowFilter()}
                     onChange={(v) => s.rowFilter.set(v)}
                     placeholder="Filter rows..."
                   />
@@ -118,7 +118,7 @@ export function RelationalView(props: { store: WorkspaceStore }) {
                 {s.selectedTable()!.columns.slice(0, 5).map((col) => (
                   <View class="flex-1">
                     <Input
-                      value={() => insertValues()[col.name] ?? ""}
+                      value={insertValues()[col.name] ?? ""}
                       onChange={(v) =>
                         insertValues.update((prev) => ({ ...prev, [col.name]: v }))
                       }
@@ -183,10 +183,10 @@ export function RelationalView(props: { store: WorkspaceStore }) {
               <Card title="Add Column" subtitle="Executes ALTER TABLE ... ADD COLUMN">
                 <View class="flex-row items-center gap-2">
                   <View class="flex-1">
-                    <Input value={newColName} onChange={(v) => newColName.set(v)} placeholder="column_name" mono />
+                    <Input value={newColName()} onChange={(v) => newColName.set(v)} placeholder="column_name" mono />
                   </View>
                   <View class="w-28">
-                    <Input value={newColType} onChange={(v) => newColType.set(v)} placeholder="TEXT" mono />
+                    <Input value={newColType()} onChange={(v) => newColType.set(v)} placeholder="TEXT" mono />
                   </View>
                   <Button
                     label="Add Column"
@@ -213,10 +213,10 @@ export function RelationalView(props: { store: WorkspaceStore }) {
               <Card title="Rename Column" subtitle="Executes ALTER TABLE ... RENAME COLUMN">
                 <View class="flex-row items-center gap-2">
                   <View class="flex-1">
-                    <Input value={renameTarget} onChange={(v) => renameTarget.set(v)} placeholder="old_column" mono />
+                    <Input value={renameTarget()} onChange={(v) => renameTarget.set(v)} placeholder="old_column" mono />
                   </View>
                   <View class="flex-1">
-                    <Input value={renameTo} onChange={(v) => renameTo.set(v)} placeholder="new_column" mono />
+                    <Input value={renameTo()} onChange={(v) => renameTo.set(v)} placeholder="new_column" mono />
                   </View>
                   <Button
                     label="Rename"
@@ -238,10 +238,10 @@ export function RelationalView(props: { store: WorkspaceStore }) {
           <Card title="Create New Table" subtitle="Executes CREATE TABLE on the connected HawDB database">
             <View class="flex-row items-center gap-2">
               <View class="flex-1">
-                <Input value={newTableName} onChange={(v) => newTableName.set(v)} placeholder="new_table_name" mono />
+                <Input value={newTableName()} onChange={(v) => newTableName.set(v)} placeholder="new_table_name" mono />
               </View>
               <View class="w-36">
-                <Input value={newTablePk} onChange={(v) => newTablePk.set(v)} placeholder="id" mono />
+                <Input value={newTablePk()} onChange={(v) => newTablePk.set(v)} placeholder="id" mono />
               </View>
               <Button
                 label="+ Create Table"
@@ -291,7 +291,7 @@ export function RelationalView(props: { store: WorkspaceStore }) {
               </View>
             }
           >
-            <Input value={s.sqlQuery} onChange={(v) => s.sqlQuery.set(v)} mono />
+            <Input value={s.sqlQuery()} onChange={(v) => s.sqlQuery.set(v)} mono />
           </Card>
 
           {s.sqlResult() ? (

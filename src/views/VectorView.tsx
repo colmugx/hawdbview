@@ -69,6 +69,8 @@ export function VectorView(props: { store: WorkspaceStore }) {
         <Canvas
           style={{ height: 260, borderRadius: 10 }}
           draw={(cx, { width, height }) => {
+            if (width <= 0 || height <= 0) return;
+            try {
             const ranked = s.rankedVectors();
             const selectedId = s.selectedVectorId();
 
@@ -142,6 +144,9 @@ export function VectorView(props: { store: WorkspaceStore }) {
             cx.fillStyle = "#fde68a";
             cx.font = "11px sans-serif";
             cx.fillText("Query Vector", qx + 10, qy + 4);
+            } catch {
+              // Ignore transient canvas errors.
+            }
           }}
         />
       </Card>

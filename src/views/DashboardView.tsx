@@ -42,7 +42,7 @@ export function DashboardView(props: { store: WorkspaceStore }) {
           <View class="flex-row items-center gap-2">
             <View class="flex-1">
               <Input
-                value={s.dbPathInput}
+                value={s.dbPathInput()}
                 onChange={(v) => s.dbPathInput.set(v)}
                 placeholder=":memory: or /Users/you/my-project.hawdb"
                 mono
@@ -60,7 +60,7 @@ export function DashboardView(props: { store: WorkspaceStore }) {
           <View class="flex-row items-center gap-2">
             <View class="flex-1">
               <Input
-                value={newDbName}
+                value={newDbName()}
                 onChange={(v) => newDbName.set(v)}
                 placeholder="New persistent DB name (e.g. knowledge-prod)"
                 mono
@@ -187,7 +187,7 @@ export function DashboardView(props: { store: WorkspaceStore }) {
             <View class="flex-row items-center gap-2">
               <View class="flex-1">
                 <Input
-                  value={newBranchName}
+                  value={newBranchName()}
                   onChange={(v) => newBranchName.set(v)}
                   placeholder="agent/experiment-01"
                   mono
@@ -233,6 +233,8 @@ export function DashboardView(props: { store: WorkspaceStore }) {
             <Canvas
               style={{ height: 140, borderRadius: 8 }}
               draw={(cx, { width, height }) => {
+                if (width <= 0 || height <= 0) return;
+                try {
                 const items = [
                   { label: "SQL Rows", val: Math.max(s.totalRows(), 1), color: "#2563eb" },
                   { label: "Vectors", val: Math.max(s.vectorCandidates().length, 1), color: "#7c3aed" },
@@ -260,6 +262,9 @@ export function DashboardView(props: { store: WorkspaceStore }) {
                   cx.fillStyle = "#64748b";
                   cx.fillText(item.label, x - 4, height - 8);
                 });
+                } catch {
+                  // Ignore transient headless/canvas drawing errors.
+                }
               }}
             />
           </Card>

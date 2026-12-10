@@ -201,17 +201,29 @@ function basename(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
+function fallbackCandidates(seeds: Omit<VectorCandidate, "x" | "y">[]): VectorCandidate[] {
+  return seeds.map((s, idx) => ({
+    ...s,
+    x: 0.16 + (idx % 4) * 0.22,
+    y: 0.28 + Math.floor(idx / 4) * 0.44,
+  }));
+}
+
 function projectCandidatesWithRust(seeds: Omit<VectorCandidate, "x" | "y">[]): VectorCandidate[] {
-  const raw = HawDb.projectEmbeddings2d(JSON.stringify(seeds.map((s) => s.embedding)));
-  const coords = safeParseJson<[number, number][]>(raw);
-  return seeds.map((s, idx) => {
-    const pt = coords && coords[idx] ? coords[idx] : [0.5, 0.5];
-    return {
-      ...s,
-      x: typeof pt[0] === "number" && Number.isFinite(pt[0]) ? pt[0] : 0.5,
-      y: typeof pt[1] === "number" && Number.isFinite(pt[1]) ? pt[1] : 0.5,
-    };
-  });
+  try {
+    const raw = HawDb.projectEmbeddings2d(JSON.stringify(seeds.map((s) => s.embedding)));
+    const coords = safeParseJson<[number, number][]>(raw);
+    return seeds.map((s, idx) => {
+      const pt = coords && coords[idx] ? coords[idx] : [0.5, 0.5];
+      return {
+        ...s,
+        x: typeof pt[0] === "number" && Number.isFinite(pt[0]) ? pt[0] : 0.5,
+        y: typeof pt[1] === "number" && Number.isFinite(pt[1]) ? pt[1] : 0.5,
+      };
+    });
+  } catch {
+    return fallbackCandidates(seeds);
+  }
 }
 
 function layoutGraphNodes(
@@ -294,7 +306,7 @@ export function createWorkspaceStore() {
   const sizeByPageRank = signal(true);
   const colorByLouvain = signal(false);
 
-  const vectorCandidates = signal<VectorCandidate[]>(projectCandidatesWithRust(BASE_VECTOR_SEEDS));
+  const vectorCandidates = signal<VectorCandidate[]>(fallbackCandidates(BASE_VECTOR_SEEDS));
   const selectedVectorId = signal<string>("v1");
   const weightVector = signal(0.6);
   const weightGraph = signal(0.25);
@@ -806,11 +818,26 @@ export function createWorkspaceStore() {
       .slice(0, topK());
   };
 
-  // Load saved workspaces from disk; auto-open the most recent workspace or `:memory:`
-  refreshWorkspaces();
-  connectDatabase(":memory:");
-  if (tables().length === 0) {
-    seedSampleData();
+  const bootstrapEngine = () => {
+    try {
+      vectorCandidates.set(projectCandidatesWithRust(BASE_VECTOR_SEEDS));
+      refreshWorkspaces();
+      connectDatabase(":memory:");
+      if (tables().length === 0) {
+        seedSampleData();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      errorMessage.set(`Startup initialization warning: ${msg}`);
+      statusMessage.set("HawDB Studio ready (recovery mode)");
+    }
+  };
+
+  // Defer initial Rust/HawDB bootstrap until after <Window id="main"> mounts and opens.
+  if (typeof setTimeout === "function") {
+    setTimeout(bootstrapEngine, 0);
+  } else {
+    bootstrapEngine();
   }
 
   return {
