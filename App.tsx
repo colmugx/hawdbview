@@ -1,7 +1,7 @@
 import { mount, Text, View } from "nsh";
 import { Window, currentWindow } from "nsh/desktop";
 import { createWorkspaceStore, formatBytes, type MainTab } from "./src/store/workspace";
-import { Badge, Button, Input } from "./src/ui";
+import { Badge, Button } from "./src/ui";
 import { DashboardView } from "./src/views/DashboardView";
 import { GraphView } from "./src/views/GraphView";
 import { RelationalView } from "./src/views/RelationalView";
@@ -30,7 +30,7 @@ function App() {
         <View class="flex-row items-center gap-2">
           <Text class="text-sm font-semibold text-foreground">HawDB Studio</Text>
           <Badge
-            label={store.connected() ? `LIVE · ${store.activeWorkspaceName()}` : "DISCONNECTED"}
+            label={store.connected() ? store.activeWorkspaceName() : "Offline"}
             tone={store.connected() ? "ok" : "warn"}
           />
           <Badge label={`branch: ${store.activeBranch().name}`} tone="branch" />
@@ -47,26 +47,12 @@ function App() {
           ))}
         </View>
 
-        <View class="flex-row items-center gap-1.5">
+        <View class="flex-row items-center gap-2">
           <Button
             label="Open Folder…"
             variant="secondary"
             size="xs"
             onPress={() => store.chooseFolderAndConnect()}
-          />
-          <View class="w-40">
-            <Input
-              value={store.dbPathInput}
-              onChange={(v) => store.dbPathInput.set(v)}
-              placeholder=":memory: or /path/to/db"
-              mono
-            />
-          </View>
-          <Button
-            label="Connect"
-            variant="outline"
-            size="xs"
-            onPress={() => store.connectDatabase()}
           />
           <Badge label={`Epoch #${store.commitEpoch()}`} tone="ok" />
         </View>

@@ -2,8 +2,8 @@ import { expect, open, test } from "nsh/test";
 
 test("connects to real HawDB, exposes Workspace & File I/O, and navigates all views", async () => {
   const app = await open("./App.tsx", {
-    width: 1280,
-    height: 800,
+    width: 1440,
+    height: 960,
     platform: "macos",
   });
 
@@ -25,6 +25,6 @@ test("connects to real HawDB, exposes Workspace & File I/O, and navigates all vi
   expect(app.shows("Top-K Reranked Candidates")).toBe(true);
 
   await app.press("Graph Explorer");
-  await app.waitFor("Interactive Graph Nodes");
-  expect(app.shows("Interactive Graph Canvas")).toBe(true);
+  await app.waitFor("Interactive Graph Canvas");
+  expect(app.shows("Interactive Graph Nodes")).toBe(true);
 });
