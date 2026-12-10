@@ -1,8 +1,14 @@
 import { signal } from "nsh";
 import { HawDb } from "hawdb-studio/native";
 
-export type MainTab = "dashboard" | "relational" | "vector" | "graph";
-export type RelationalSubTab = "data" | "structure" | "sql";
+export type MainTab = "data" | "structure" | "sql" | "vector" | "graph";
+export type ModalKind =
+  | null
+  | "connect"
+  | "new-db"
+  | "new-table"
+  | "insert-row"
+  | "new-branch";
 
 export interface SavedQuery {
   id: string;
@@ -196,7 +202,7 @@ export function formatBytes(bytes: number): string {
 }
 
 function basename(path: string): string {
-  if (path === ":memory:") return "In-Memory Scratchpad";
+  if (path === ":memory:") return "In-Memory";
   const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
   return parts[parts.length - 1] || path;
 }
@@ -260,7 +266,7 @@ function layoutGraphNodes(
 
 export function createWorkspaceStore() {
   const workspaces = signal<WorkspaceProfile[]>([]);
-  const activeWorkspaceName = signal("In-Memory Scratchpad");
+  const activeWorkspaceName = signal("In-Memory");
   const dbPath = signal(":memory:");
   const dbPathInput = signal(":memory:");
   const durability = signal<"SyncOnEveryWrite" | "SyncOnCheckpoint">("SyncOnEveryWrite");
@@ -273,12 +279,14 @@ export function createWorkspaceStore() {
     entries: [],
   });
 
-  const statusMessage = signal("Initializing embedded HawDB engine...");
+  const statusMessage = signal("Ready");
   const errorMessage = signal<string | null>(null);
   const commitEpoch = signal(0);
 
-  const activeTab = signal<MainTab>("dashboard");
-  const relationalSubTab = signal<RelationalSubTab>("data");
+  const activeTab = signal<MainTab>("data");
+  const inspectorOpen = signal<boolean>(true);
+  const activeModal = signal<ModalKind>(null);
+  const selectedRowIndex = signal<number>(0);
 
   const branches = signal<BranchItem[]>([
     { id: "main", name: "main", parent: "-", baseRevision: 0, status: "active" },
@@ -426,8 +434,10 @@ export function createWorkspaceStore() {
       !parsedTables.some((t) => t.name === selectedTableName())
     ) {
       selectedTableName.set(parsedTables[0].name);
+      selectedRowIndex.set(0);
     } else if (parsedTables.length === 0) {
       selectedTableName.set("");
+      selectedRowIndex.set(0);
     }
 
     vectorColumns.set(
@@ -481,7 +491,7 @@ export function createWorkspaceStore() {
     if (!info || info.error) {
       const rawErr = info?.error ?? "Unknown error opening HawDB";
       const err = rawErr.includes("unsupported canonical segment version")
-        ? `${rawErr} — This directory uses an older HawDB v1 format; HawDB 0.46+ reads v2. Create a new local v2 database or upgrade the folder.`
+        ? `${rawErr} — This directory uses HawDB v1 format; HawDB 0.46+ reads v2. Create a new local v2 database or upgrade the folder.`
         : rawErr;
       errorMessage.set(err);
       statusMessage.set(`Connection failed: ${rawErr}`);
@@ -494,7 +504,8 @@ export function createWorkspaceStore() {
     dbPathInput.set(resolvedPath);
     connected.set(true);
     activeWorkspaceName.set(workspaceName?.trim() || basename(resolvedPath));
-    statusMessage.set(`Connected to ${resolvedPath} (${durability()})`);
+    selectedRowIndex.set(0);
+    statusMessage.set(`Connected to ${basename(resolvedPath)}`);
     appendLog("ENGINE", `OPEN ${resolvedPath}`, 0.5, 0, true, "Connected");
     if (resolvedPath !== ":memory:") {
       saveCurrentWorkspace(workspaceName);
@@ -562,7 +573,7 @@ export function createWorkspaceStore() {
       appendLog("FILE", `EXPORT CSV ${tbl.name}`, 0, 0, false, err);
       return;
     }
-    statusMessage.set(`Exported ${exp.rows_affected ?? 0} rows (${formatBytes(exp.bytes_written ?? 0)}) to ${exp.path}`);
+    statusMessage.set(`Exported ${exp.rows_affected ?? 0} rows (${formatBytes(exp.bytes_written ?? 0)})`);
     appendLog("FILE", `EXPORT CSV -> ${exp.path}`, 0.5, exp.rows_affected ?? 0, true, formatBytes(exp.bytes_written ?? 0));
   }
 
@@ -581,7 +592,7 @@ export function createWorkspaceStore() {
       appendLog("FILE", `IMPORT SQL ${pick.path}`, 0, 0, false, err);
       return;
     }
-    statusMessage.set(`Executed ${imp.rows_affected ?? 0} SQL statements from ${imp.path}`);
+    statusMessage.set(`Executed ${imp.rows_affected ?? 0} SQL statements`);
     appendLog("FILE", `IMPORT SQL <- ${imp.path}`, 1.0, imp.rows_affected ?? 0, true, `${imp.rows_affected ?? 0} statements`);
     refreshCatalog();
   }
@@ -598,7 +609,7 @@ export function createWorkspaceStore() {
     }
     applySnapshot(snap);
     statusMessage.set(
-      `Seeded live HawDB workspace (${snap.tables?.length ?? 0} tables, ${snap.graph_nodes?.length ?? 0} graph nodes)`
+      `Seeded ${snap.tables?.length ?? 0} tables & ${snap.graph_nodes?.length ?? 0} graph nodes`
     );
     appendLog(
       "ENGINE",
@@ -694,6 +705,8 @@ export function createWorkspaceStore() {
     const ddl = `CREATE TABLE "${safeTable}" ("${safeCol}" ${safeType} NOT NULL, "created_at" TEXT, PRIMARY KEY ("${safeCol}"))`;
     runSql(ddl);
     selectedTableName.set(safeTable);
+    selectedRowIndex.set(0);
+    activeTab.set("data");
   }
 
   function addColumn(tableName: string, col: ColumnDef) {
@@ -803,6 +816,23 @@ export function createWorkspaceStore() {
   const selectedTable = (): TableSchema | null =>
     tables().find((t) => t.name === selectedTableName()) ?? tables()[0] ?? null;
 
+  const filteredRows = (): Record<string, string>[] => {
+    const tbl = selectedTable();
+    if (!tbl) return [];
+    const q = rowFilter().trim().toLowerCase();
+    if (!q) return tbl.rows;
+    return tbl.rows.filter((r) =>
+      Object.values(r).some((v) => v.toLowerCase().includes(q))
+    );
+  };
+
+  const selectedRow = (): Record<string, string> | null => {
+    const rows = filteredRows();
+    if (rows.length === 0) return null;
+    const idx = selectedRowIndex();
+    return rows[idx] ?? rows[0] ?? null;
+  };
+
   const totalRows = () => tables().reduce((acc, t) => acc + t.rowCount, 0);
 
   const rankedVectors = () => {
@@ -836,7 +866,6 @@ export function createWorkspaceStore() {
     }
   };
 
-  // Defer initial Rust/HawDB bootstrap until after <Window id="main"> mounts and opens.
   if (typeof setTimeout === "function") {
     setTimeout(bootstrapEngine, 0);
   } else {
@@ -855,7 +884,9 @@ export function createWorkspaceStore() {
     errorMessage,
     commitEpoch,
     activeTab,
-    relationalSubTab,
+    inspectorOpen,
+    activeModal,
+    selectedRowIndex,
     branches,
     activeBranchId,
     activeBranch,
@@ -863,6 +894,8 @@ export function createWorkspaceStore() {
     vectorColumns,
     selectedTableName,
     selectedTable,
+    filteredRows,
+    selectedRow,
     totalRows,
     rowFilter,
     sqlQuery,
