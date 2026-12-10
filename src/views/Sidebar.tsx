@@ -25,6 +25,35 @@ export function Sidebar(props: { store: WorkspaceStore }) {
         <View class="gap-1">
           <View class="px-2 py-1 flex-row items-center justify-between">
             <Text class="text-[11px] font-semibold text-muted-foreground uppercase">
+              Workspaces ({s.workspaces().length})
+            </Text>
+            <Button label="Open…" variant="ghost" size="xs" onPress={() => s.chooseFolderAndConnect()} />
+          </View>
+          <BaseButton
+            onPress={() => s.connectDatabase(":memory:", "In-Memory Scratchpad")}
+            class={`px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between ${
+              s.dbPath() === ":memory:" ? "bg-accent" : ""
+            }`}
+          >
+            <Text class="text-xs font-mono text-sidebar-foreground">:memory:</Text>
+            <Badge label="RAM" tone="neutral" />
+          </BaseButton>
+          {s.workspaces().map((ws) => (
+            <BaseButton
+              onPress={() => s.connectDatabase(ws.path, ws.name)}
+              class={`px-2.5 py-1.5 rounded-(--radius) flex-row items-center justify-between ${
+                s.dbPath() === ws.path ? "bg-accent" : ""
+              }`}
+            >
+              <Text class="text-xs font-mono text-sidebar-foreground">{ws.name}</Text>
+              <Badge label="DISK" tone="ok" />
+            </BaseButton>
+          ))}
+        </View>
+
+        <View class="gap-1">
+          <View class="px-2 py-1 flex-row items-center justify-between">
+            <Text class="text-[11px] font-semibold text-muted-foreground uppercase">
               Relational Tables ({s.tables().length})
             </Text>
             <Badge label="SQL" tone="sql" />

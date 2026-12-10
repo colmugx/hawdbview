@@ -4,6 +4,37 @@ import { HawDb } from "hawdb-studio/native";
 export type MainTab = "dashboard" | "relational" | "vector" | "graph";
 export type RelationalSubTab = "data" | "structure" | "sql";
 
+export interface SavedQuery {
+  id: string;
+  name: string;
+  language: string;
+  text: string;
+}
+
+export interface WorkspaceProfile {
+  id: string;
+  name: string;
+  path: string;
+  durability: string;
+  last_opened_epoch_ms: number;
+  saved_queries: SavedQuery[];
+}
+
+export interface DirEntryInfo {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size_bytes: number;
+}
+
+export interface DirectoryListing {
+  path: string;
+  exists: boolean;
+  total_size_bytes: number;
+  file_count: number;
+  entries: DirEntryInfo[];
+}
+
 export interface ColumnDef {
   name: string;
   type: string;
@@ -75,7 +106,7 @@ export interface QueryResultView {
 
 export interface QueryLogEntry {
   id: number;
-  kind: "SQL" | "CYPHER" | "DDL" | "ENGINE";
+  kind: "SQL" | "CYPHER" | "DDL" | "ENGINE" | "FILE";
   statement: string;
   elapsedMs: number;
   rows: number;
@@ -158,6 +189,18 @@ function formatCell(v: unknown): string {
   return JSON.stringify(v);
 }
 
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function basename(path: string): string {
+  if (path === ":memory:") return "In-Memory Scratchpad";
+  const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts[parts.length - 1] || path;
+}
+
 function projectCandidatesWithRust(seeds: Omit<VectorCandidate, "x" | "y">[]): VectorCandidate[] {
   const raw = HawDb.projectEmbeddings2d(JSON.stringify(seeds.map((s) => s.embedding)));
   const coords = safeParseJson<[number, number][]>(raw);
@@ -204,14 +247,23 @@ function layoutGraphNodes(
 }
 
 export function createWorkspaceStore() {
+  const workspaces = signal<WorkspaceProfile[]>([]);
+  const activeWorkspaceName = signal("In-Memory Scratchpad");
   const dbPath = signal(":memory:");
   const dbPathInput = signal(":memory:");
   const durability = signal<"SyncOnEveryWrite" | "SyncOnCheckpoint">("SyncOnEveryWrite");
   const connected = signal(false);
+  const dirListing = signal<DirectoryListing>({
+    path: ":memory:",
+    exists: false,
+    total_size_bytes: 0,
+    file_count: 0,
+    entries: [],
+  });
+
   const statusMessage = signal("Initializing embedded HawDB engine...");
   const errorMessage = signal<string | null>(null);
   const commitEpoch = signal(0);
-  const epochHistory = signal<number[]>([0]);
 
   const activeTab = signal<MainTab>("dashboard");
   const relationalSubTab = signal<RelationalSubTab>("data");
@@ -232,7 +284,7 @@ export function createWorkspaceStore() {
   const sqlResult = signal<QueryResultView | null>(null);
 
   const cypherQuery = signal(
-    "MATCH (a)-[r]->(b) RETURN labels(a) AS src_label, a.title AS source, type(r) AS rel, labels(b) AS dst_label, b.name AS target LIMIT 25"
+    "MATCH (a)-[r]->(b) RETURN a.title AS source, type(r) AS rel, b.name AS target LIMIT 25"
   );
   const cypherResult = signal<QueryResultView | null>(null);
 
@@ -242,7 +294,6 @@ export function createWorkspaceStore() {
   const sizeByPageRank = signal(true);
   const colorByLouvain = signal(false);
 
-  // Vector Studio interactive ScoringSpec controls
   const vectorCandidates = signal<VectorCandidate[]>(projectCandidatesWithRust(BASE_VECTOR_SEEDS));
   const selectedVectorId = signal<string>("v1");
   const weightVector = signal(0.6);
@@ -274,8 +325,54 @@ export function createWorkspaceStore() {
           detail,
         },
         ...prev,
-      ].slice(0, 20)
+      ].slice(0, 25)
     );
+  }
+
+  function refreshWorkspaces() {
+    const raw = HawDb.listWorkspaces();
+    const list = safeParseJson<WorkspaceProfile[]>(raw);
+    if (Array.isArray(list)) {
+      workspaces.set(list);
+    }
+  }
+
+  function refreshDirectoryListing(targetPath?: string) {
+    const p = targetPath ?? dbPath();
+    const raw = HawDb.listDirectory(p);
+    const listing = safeParseJson<DirectoryListing>(raw);
+    if (listing && !("error" in listing)) {
+      dirListing.set(listing);
+    }
+  }
+
+  function saveCurrentWorkspace(customName?: string) {
+    const currentPath = dbPath();
+    const name = (customName ?? "").trim() || basename(currentPath);
+    const existing = workspaces().find((w) => w.path === currentPath);
+    const profile: WorkspaceProfile = {
+      id: existing?.id ?? `ws-${Date.now()}`,
+      name,
+      path: currentPath,
+      durability: durability(),
+      last_opened_epoch_ms: Date.now(),
+      saved_queries: existing?.saved_queries ?? [],
+    };
+    const raw = HawDb.saveWorkspace(JSON.stringify(profile));
+    const list = safeParseJson<WorkspaceProfile[]>(raw);
+    if (Array.isArray(list)) {
+      workspaces.set(list);
+      activeWorkspaceName.set(name);
+    }
+  }
+
+  function removeWorkspace(id: string) {
+    const raw = HawDb.deleteWorkspace(id);
+    const list = safeParseJson<WorkspaceProfile[]>(raw);
+    if (Array.isArray(list)) {
+      workspaces.set(list);
+      appendLog("FILE", `DELETE WORKSPACE ${id}`, 0, 0, true, "Removed from workspaces.json");
+    }
   }
 
   function applySnapshot(snap: RawCatalogSnapshot) {
@@ -285,12 +382,7 @@ export function createWorkspaceStore() {
     }
     connected.set(Boolean(snap.connected));
     if (snap.path) dbPath.set(snap.path);
-    const ep = snap.commit_epoch ?? 0;
-    commitEpoch.set(ep);
-    epochHistory.update((hist) => {
-      if (hist.length > 0 && hist[hist.length - 1] === ep) return hist;
-      return [...hist, ep].slice(-12);
-    });
+    commitEpoch.set(snap.commit_epoch ?? 0);
 
     const parsedTables: TableSchema[] = (snap.tables ?? []).map((t) => {
       const cols: ColumnDef[] = t.columns.map((c) => ({
@@ -350,6 +442,7 @@ export function createWorkspaceStore() {
     ) {
       selectedGraphNodeId.set(laidOutNodes[0].id);
     }
+    refreshDirectoryListing(snap.path ?? dbPath());
   }
 
   function refreshCatalog() {
@@ -362,7 +455,7 @@ export function createWorkspaceStore() {
     applySnapshot(snap);
   }
 
-  function connectDatabase(path?: string) {
+  function connectDatabase(path?: string, workspaceName?: string) {
     const target = (path ?? dbPathInput()).trim() || ":memory:";
     errorMessage.set(null);
     const raw = HawDb.openDatabase(target, durability());
@@ -381,11 +474,100 @@ export function createWorkspaceStore() {
       return;
     }
 
-    dbPath.set(info.path ?? target);
-    dbPathInput.set(info.path ?? target);
+    const resolvedPath = info.path ?? target;
+    dbPath.set(resolvedPath);
+    dbPathInput.set(resolvedPath);
     connected.set(true);
-    statusMessage.set(`Connected to ${info.path ?? target} (${durability()})`);
-    appendLog("ENGINE", `OPEN ${info.path ?? target}`, 0.5, 0, true, "Connected");
+    activeWorkspaceName.set(workspaceName?.trim() || basename(resolvedPath));
+    statusMessage.set(`Connected to ${resolvedPath} (${durability()})`);
+    appendLog("ENGINE", `OPEN ${resolvedPath}`, 0.5, 0, true, "Connected");
+    if (resolvedPath !== ":memory:") {
+      saveCurrentWorkspace(workspaceName);
+    }
+    refreshCatalog();
+  }
+
+  function chooseFolderAndConnect() {
+    errorMessage.set(null);
+    const raw = HawDb.pickDirectory("Select a HawDB database directory");
+    const res = safeParseJson<{ path?: string; cancelled?: boolean; error?: string }>(raw);
+    if (!res) {
+      errorMessage.set("Folder picker returned an invalid response.");
+      return;
+    }
+    if (res.error) {
+      errorMessage.set(res.error);
+      appendLog("FILE", "PICK DIRECTORY", 0, 0, false, res.error);
+      return;
+    }
+    if (res.cancelled || !res.path) {
+      statusMessage.set("Folder selection cancelled.");
+      return;
+    }
+    appendLog("FILE", `PICKED ${res.path}`, 0, 0, true, "Directory selected");
+    connectDatabase(res.path);
+  }
+
+  function createNewLocalDatabase(dbName: string) {
+    const trimmed = dbName.trim();
+    if (!trimmed) {
+      errorMessage.set("Enter a database folder name first.");
+      return;
+    }
+    errorMessage.set(null);
+    const raw = HawDb.createDatabaseDir("", trimmed);
+    const res = safeParseJson<{ path?: string; error?: string }>(raw);
+    if (!res || res.error || !res.path) {
+      const err = res?.error ?? "Failed to create local database directory";
+      errorMessage.set(err);
+      appendLog("FILE", `MKDIR ${trimmed}`, 0, 0, false, err);
+      return;
+    }
+    appendLog("FILE", `CREATED ${res.path}`, 0, 0, true, "New HawDB directory");
+    connectDatabase(res.path, trimmed);
+  }
+
+  function exportCurrentTableCsv() {
+    const tbl = selectedTable();
+    if (!tbl) {
+      errorMessage.set("Select a table before exporting CSV.");
+      return;
+    }
+    const pickRaw = HawDb.pickSaveFile(`${tbl.name}.csv`);
+    const pick = safeParseJson<{ path?: string; cancelled?: boolean; error?: string }>(pickRaw);
+    if (!pick || pick.cancelled || !pick.path) {
+      if (pick?.error) errorMessage.set(pick.error);
+      return;
+    }
+    const expRaw = HawDb.exportTableCsv(tbl.name, pick.path);
+    const exp = safeParseJson<{ path?: string; bytes_written?: number; rows_affected?: number; error?: string }>(expRaw);
+    if (!exp || exp.error) {
+      const err = exp?.error ?? "CSV export failed";
+      errorMessage.set(err);
+      appendLog("FILE", `EXPORT CSV ${tbl.name}`, 0, 0, false, err);
+      return;
+    }
+    statusMessage.set(`Exported ${exp.rows_affected ?? 0} rows (${formatBytes(exp.bytes_written ?? 0)}) to ${exp.path}`);
+    appendLog("FILE", `EXPORT CSV -> ${exp.path}`, 0.5, exp.rows_affected ?? 0, true, formatBytes(exp.bytes_written ?? 0));
+  }
+
+  function importSqlScriptFromDisk() {
+    const pickRaw = HawDb.pickOpenFile("Select a .sql script to run on HawDB");
+    const pick = safeParseJson<{ path?: string; cancelled?: boolean; error?: string }>(pickRaw);
+    if (!pick || pick.cancelled || !pick.path) {
+      if (pick?.error) errorMessage.set(pick.error);
+      return;
+    }
+    const impRaw = HawDb.importSqlFile(pick.path);
+    const imp = safeParseJson<{ path?: string; rows_affected?: number; error?: string }>(impRaw);
+    if (!imp || imp.error) {
+      const err = imp?.error ?? "SQL import failed";
+      errorMessage.set(err);
+      appendLog("FILE", `IMPORT SQL ${pick.path}`, 0, 0, false, err);
+      return;
+    }
+    statusMessage.set(`Executed ${imp.rows_affected ?? 0} SQL statements from ${imp.path}`);
+    appendLog("FILE", `IMPORT SQL <- ${imp.path}`, 1.0, imp.rows_affected ?? 0, true, `${imp.rows_affected ?? 0} statements`);
     refreshCatalog();
   }
 
@@ -494,7 +676,7 @@ export function createWorkspaceStore() {
     const safeCol = firstColName.trim().replace(/[^a-zA-Z0-9_]/g, "") || "id";
     const safeType = firstColType.trim() || "TEXT";
     if (!safeTable) return;
-    const ddl = `CREATE TABLE "${safeTable}" ("${safeCol}" ${safeType} NOT NULL PRIMARY KEY, "created_at" TEXT);`;
+    const ddl = `CREATE TABLE "${safeTable}" ("${safeCol}" ${safeType} NOT NULL, "created_at" TEXT, PRIMARY KEY ("${safeCol}"))`;
     runSql(ddl);
     selectedTableName.set(safeTable);
   }
@@ -573,7 +755,7 @@ export function createWorkspaceStore() {
       }
     }
     if (cols.length === 0) return;
-    runSql(`INSERT INTO "${tableName}" (${cols.join(", ")}) VALUES (${vals.join(", ")});`);
+    runSql(`INSERT INTO "${tableName}" (${cols.join(", ")}) VALUES (${vals.join(", ")})`);
   }
 
   function createBranch(name: string) {
@@ -624,21 +806,24 @@ export function createWorkspaceStore() {
       .slice(0, topK());
   };
 
-  // Boot real embedded HawDB (:memory:) and seed live SQL + Graph data immediately
+  // Load saved workspaces from disk; auto-open the most recent workspace or `:memory:`
+  refreshWorkspaces();
   connectDatabase(":memory:");
   if (tables().length === 0) {
     seedSampleData();
   }
 
   return {
+    workspaces,
+    activeWorkspaceName,
     dbPath,
     dbPathInput,
     durability,
     connected,
+    dirListing,
     statusMessage,
     errorMessage,
     commitEpoch,
-    epochHistory,
     activeTab,
     relationalSubTab,
     branches,
@@ -669,7 +854,14 @@ export function createWorkspaceStore() {
     vectorClusterFilter,
     queryLogs,
     connectDatabase,
+    chooseFolderAndConnect,
+    createNewLocalDatabase,
+    saveCurrentWorkspace,
+    removeWorkspace,
+    exportCurrentTableCsv,
+    importSqlScriptFromDisk,
     refreshCatalog,
+    refreshDirectoryListing,
     seedSampleData,
     runSql,
     runCypher,

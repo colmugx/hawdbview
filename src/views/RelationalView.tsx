@@ -72,13 +72,14 @@ export function RelationalView(props: { store: WorkspaceStore }) {
             subtitle="Live rows queried directly from embedded HawDB"
             rightSlot={
               <View class="flex-row items-center gap-2">
-                <View class="w-48">
+                <View class="w-44">
                   <Input
                     value={s.rowFilter}
                     onChange={(v) => s.rowFilter.set(v)}
                     placeholder="Filter rows..."
                   />
                 </View>
+                <Button label="Export CSV…" variant="secondary" size="xs" onPress={() => s.exportCurrentTableCsv()} />
                 <Button label="Refresh" variant="outline" size="xs" onPress={() => s.refreshCatalog()} />
               </View>
             }
@@ -259,9 +260,15 @@ export function RelationalView(props: { store: WorkspaceStore }) {
         <Scroll class="flex-1 p-4 gap-3">
           <Card
             title="SQL & SQL/PGQ Console"
-            subtitle="Execute live PostgreSQL-dialect queries against HawDB"
+            subtitle="Execute live PostgreSQL-dialect queries or import a .sql file from disk"
             rightSlot={
               <View class="flex-row gap-1.5">
+                <Button
+                  label="Import .sql…"
+                  variant="secondary"
+                  size="xs"
+                  onPress={() => s.importSqlScriptFromDisk()}
+                />
                 <Button
                   label="system.tables"
                   variant="ghost"

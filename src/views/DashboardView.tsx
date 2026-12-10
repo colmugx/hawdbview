@@ -1,19 +1,26 @@
 import { Canvas, Scroll, signal, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Badge, Button, Card, Input } from "../ui";
-import type { WorkspaceStore } from "../store/workspace";
+import { formatBytes, type WorkspaceStore } from "../store/workspace";
 
 export function DashboardView(props: { store: WorkspaceStore }) {
   const s = props.store;
   const newBranchName = signal("");
+  const newDbName = signal("");
 
   return (
     <Scroll class="flex-1 p-5 gap-4 bg-background">
       <Card
-        title="HawDB Engine Connection"
-        subtitle="Open any local .hawdb project directory or run an in-memory instance"
+        title="HawDB Engine Connection & Workspace Manager"
+        subtitle="Pick any local folder via native OS dialog, create a persistent .hawdb directory, or run in-memory"
         rightSlot={
-          <View class="flex-row gap-2">
+          <View class="flex-row gap-1.5">
+            <Button
+              label="Choose Folder…"
+              variant="primary"
+              size="xs"
+              onPress={() => s.chooseFolderAndConnect()}
+            />
             <Button
               label={s.durability()}
               variant="outline"
@@ -26,30 +33,49 @@ export function DashboardView(props: { store: WorkspaceStore }) {
                 )
               }
             />
+            <Button label="Import .sql…" variant="outline" size="xs" onPress={() => s.importSqlScriptFromDisk()} />
             <Button label="Seed Sample DB" variant="secondary" size="xs" onPress={() => s.seedSampleData()} />
-            <Button label="Refresh Catalog" variant="outline" size="xs" onPress={() => s.refreshCatalog()} />
           </View>
         }
       >
-        <View class="flex-row items-center gap-2">
-          <View class="flex-1">
-            <Input
-              value={s.dbPathInput}
-              onChange={(v) => s.dbPathInput.set(v)}
-              placeholder=":memory: or /Users/you/project.hawdb"
-              mono
+        <View class="gap-2.5">
+          <View class="flex-row items-center gap-2">
+            <View class="flex-1">
+              <Input
+                value={s.dbPathInput}
+                onChange={(v) => s.dbPathInput.set(v)}
+                placeholder=":memory: or /Users/you/my-project.hawdb"
+                mono
+              />
+            </View>
+            <Button label="Connect Path" variant="primary" size="sm" onPress={() => s.connectDatabase()} />
+            <Button
+              label="Save Workspace"
+              variant="outline"
+              size="sm"
+              onPress={() => s.saveCurrentWorkspace()}
             />
           </View>
-          <Button label="Open Database" variant="primary" size="sm" onPress={() => s.connectDatabase()} />
-          <Button
-            label="Use :memory:"
-            variant="ghost"
-            size="sm"
-            onPress={() => {
-              s.dbPathInput.set(":memory:");
-              s.connectDatabase(":memory:");
-            }}
-          />
+
+          <View class="flex-row items-center gap-2">
+            <View class="flex-1">
+              <Input
+                value={newDbName}
+                onChange={(v) => newDbName.set(v)}
+                placeholder="New persistent DB name (e.g. knowledge-prod)"
+                mono
+              />
+            </View>
+            <Button
+              label="+ Create Local DB"
+              variant="secondary"
+              size="sm"
+              onPress={() => {
+                s.createNewLocalDatabase(newDbName());
+                newDbName.set("");
+              }}
+            />
+          </View>
         </View>
       </Card>
 
@@ -75,12 +101,12 @@ export function DashboardView(props: { store: WorkspaceStore }) {
           </Card>
         </View>
         <View class="flex-1">
-          <Card title="Vector Projections" subtitle="Rust PCA + DiskANN / RaBitQ">
+          <Card title="On-Disk Footprint" subtitle={s.dirListing().exists ? `${s.dirListing().file_count} files` : "In-memory mode"}>
             <View class="flex-row items-baseline justify-between">
               <Text class="text-2xl font-mono font-semibold text-model-vector">
-                {`${Math.max(s.vectorColumns().length, 1)} idx · ${s.vectorCandidates().length} vec`}
+                {s.dirListing().exists ? formatBytes(s.dirListing().total_size_bytes) : "RAM"}
               </Text>
-              <Badge label="PCA Live" tone="vector" />
+              <Badge label={s.dirListing().exists ? "Persistent" : ":memory:"} tone="vector" />
             </View>
           </Card>
         </View>
@@ -97,6 +123,62 @@ export function DashboardView(props: { store: WorkspaceStore }) {
       </View>
 
       <View class="flex-row gap-4">
+        <View class="flex-1">
+          <Card
+            title="Saved Workspaces & Directory Files"
+            subtitle="Persisted in app data_dir/workspaces.json + live folder listing"
+          >
+            <View class="gap-2">
+              {s.workspaces().length === 0 ? (
+                <Text class="text-xs text-muted-foreground">
+                  No saved disk workspaces yet. Click "Choose Folder…" or "+ Create Local DB" above.
+                </Text>
+              ) : (
+                s.workspaces().map((ws) => (
+                  <View class="px-3 py-2 rounded-(--radius) border border-border bg-background flex-row items-center justify-between gap-2">
+                    <View class="flex-1 gap-0.5">
+                      <Text class="text-xs font-mono font-semibold text-foreground">{ws.name}</Text>
+                      <Text class="text-[11px] font-mono text-muted-foreground">{ws.path}</Text>
+                    </View>
+                    <View class="flex-row gap-1">
+                      <Button
+                        label="Open"
+                        variant="outline"
+                        size="xs"
+                        onPress={() => s.connectDatabase(ws.path, ws.name)}
+                      />
+                      <Button
+                        label="Remove"
+                        variant="ghost"
+                        size="xs"
+                        onPress={() => s.removeWorkspace(ws.id)}
+                      />
+                    </View>
+                  </View>
+                ))
+              )}
+
+              {s.dirListing().exists && s.dirListing().entries.length > 0 ? (
+                <View class="gap-1 pt-2 border-t border-border">
+                  <Text class="text-[11px] font-semibold text-muted-foreground uppercase">
+                    {`Directory Files (${s.dirListing().entries.length})`}
+                  </Text>
+                  {s.dirListing().entries.slice(0, 6).map((ent) => (
+                    <View class="px-2.5 py-1 rounded-(--radius) bg-muted/50 flex-row items-center justify-between">
+                      <Text class="text-[11px] font-mono text-foreground">
+                        {ent.is_dir ? `[dir] ${ent.name}` : ent.name}
+                      </Text>
+                      <Text class="text-[11px] font-mono text-muted-foreground">
+                        {formatBytes(ent.size_bytes)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          </Card>
+        </View>
+
         <View class="flex-1">
           <Card
             title="Agent Copy-on-Write Branches"
@@ -143,11 +225,13 @@ export function DashboardView(props: { store: WorkspaceStore }) {
             </View>
           </Card>
         </View>
+      </View>
 
+      <View class="flex-row gap-4">
         <View class="flex-1">
           <Card title="Multi-Model Storage Distribution" subtitle="Live object counts across SQL, Vector, and Graph">
             <Canvas
-              style={{ height: 150, borderRadius: 8 }}
+              style={{ height: 140, borderRadius: 8 }}
               draw={(cx, { width, height }) => {
                 const items = [
                   { label: "SQL Rows", val: Math.max(s.totalRows(), 1), color: "#2563eb" },
@@ -166,41 +250,43 @@ export function DashboardView(props: { store: WorkspaceStore }) {
 
                 items.forEach((item, idx) => {
                   const x = padX + idx * slotW + (slotW - barW) / 2;
-                  const barH = Math.max(12, (item.val / maxVal) * (height - 56));
-                  const y = height - 28 - barH;
+                  const barH = Math.max(12, (item.val / maxVal) * (height - 52));
+                  const y = height - 26 - barH;
                   cx.fillStyle = item.color;
                   cx.fillRect(x, y, barW, barH);
                   cx.fillStyle = "#334155";
                   cx.font = "11px sans-serif";
                   cx.fillText(String(item.val), x + 4, y - 6);
                   cx.fillStyle = "#64748b";
-                  cx.fillText(item.label, x - 4, height - 10);
+                  cx.fillText(item.label, x - 4, height - 8);
                 });
               }}
             />
           </Card>
         </View>
-      </View>
 
-      <Card title="Live Engine Execution Log" subtitle="Recent SQL, Cypher, and DDL statements executed on HawDB">
-        <View class="gap-1.5">
-          {s.queryLogs().length === 0 ? (
-            <Text class="text-xs text-muted-foreground">No statements executed yet.</Text>
-          ) : (
-            s.queryLogs().slice(0, 6).map((log) => (
-              <View class="px-3 py-1.5 rounded-(--radius) border border-border bg-background flex-row items-center justify-between gap-2">
-                <View class="flex-row items-center gap-2 flex-1">
-                  <Badge label={log.kind} tone={log.ok ? "ok" : "warn"} />
-                  <Text class="text-xs font-mono text-foreground">{log.statement}</Text>
-                </View>
-                <Text class="text-[11px] font-mono text-muted-foreground">
-                  {`${log.elapsedMs.toFixed(1)} ms · ${log.detail}`}
-                </Text>
-              </View>
-            ))
-          )}
+        <View class="flex-1">
+          <Card title="Live Engine & File I/O Log" subtitle="Recent SQL, Cypher, DDL, and disk I/O operations">
+            <View class="gap-1.5">
+              {s.queryLogs().length === 0 ? (
+                <Text class="text-xs text-muted-foreground">No statements executed yet.</Text>
+              ) : (
+                s.queryLogs().slice(0, 5).map((log) => (
+                  <View class="px-2.5 py-1.5 rounded-(--radius) border border-border bg-background flex-row items-center justify-between gap-2">
+                    <View class="flex-row items-center gap-2 flex-1">
+                      <Badge label={log.kind} tone={log.ok ? "ok" : "warn"} />
+                      <Text class="text-[11px] font-mono text-foreground">{log.statement}</Text>
+                    </View>
+                    <Text class="text-[10px] font-mono text-muted-foreground">
+                      {`${log.elapsedMs.toFixed(1)} ms · ${log.detail}`}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </View>
+          </Card>
         </View>
-      </Card>
+      </View>
     </Scroll>
   );
 }

@@ -1,6 +1,6 @@
 import { mount, Text, View } from "nsh";
 import { Window, currentWindow } from "nsh/desktop";
-import { createWorkspaceStore, type MainTab } from "./src/store/workspace";
+import { createWorkspaceStore, formatBytes, type MainTab } from "./src/store/workspace";
 import { Badge, Button, Input } from "./src/ui";
 import { DashboardView } from "./src/views/DashboardView";
 import { GraphView } from "./src/views/GraphView";
@@ -26,11 +26,11 @@ function App() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      <View class="h-12 px-4 border-b border-border bg-card flex-row items-center justify-between gap-3">
+      <View class="h-12 px-4 border-b border-border bg-card flex-row items-center justify-between gap-2">
         <View class="flex-row items-center gap-2">
           <Text class="text-sm font-semibold text-foreground">HawDB Studio</Text>
           <Badge
-            label={store.connected() ? `LIVE · ${store.dbPath()}` : "DISCONNECTED"}
+            label={store.connected() ? `LIVE · ${store.activeWorkspaceName()}` : "DISCONNECTED"}
             tone={store.connected() ? "ok" : "warn"}
           />
           <Badge label={`branch: ${store.activeBranch().name}`} tone="branch" />
@@ -47,8 +47,14 @@ function App() {
           ))}
         </View>
 
-        <View class="flex-row items-center gap-2">
-          <View class="w-44">
+        <View class="flex-row items-center gap-1.5">
+          <Button
+            label="Open Folder…"
+            variant="secondary"
+            size="xs"
+            onPress={() => store.chooseFolderAndConnect()}
+          />
+          <View class="w-40">
             <Input
               value={store.dbPathInput}
               onChange={(v) => store.dbPathInput.set(v)}
@@ -96,7 +102,7 @@ function App() {
       <View class="h-7 px-4 border-t border-border bg-card flex-row items-center justify-between">
         <Text class="text-[11px] font-mono text-muted-foreground">{store.statusMessage()}</Text>
         <Text class="text-[11px] font-mono text-muted-foreground">
-          {`${store.tables().length} tables · ${store.totalRows()} rows · ${store.graphNodes().length} nodes · ${store.graphEdges().length} edges`}
+          {`${store.dbPath()} · ${store.dirListing().exists ? formatBytes(store.dirListing().total_size_bytes) : "in-memory"} · ${store.tables().length} tables · ${store.graphNodes().length} nodes`}
         </Text>
       </View>
     </View>
